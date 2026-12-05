@@ -105,7 +105,8 @@ export async function executeRun(db: Db, runId: string) {
   });
 }
 
-export async function commitRun(db: Db, clock: Clock, runId: string) {
+/** Committing normally releases the admit cards too; a seating-only test can hold them back. */
+export async function commitRun(db: Db, clock: Clock, runId: string, options: { releaseAdmitCards?: boolean } = {}) {
   const now = await clock.now();
   try {
     await db.transaction(async (tx) => {
@@ -117,7 +118,9 @@ export async function commitRun(db: Db, clock: Clock, runId: string) {
         throw new HttpError(409, 'candidates arrived after this run; run allocation again');
       }
       await tx.update(allocationRuns).set({ committed: true }).where(eq(allocationRuns.id, runId));
-      await enqueue(tx, createEvent(AllocationCommitted, { runId, cohort: run.cohort }, now));
+      if (options.releaseAdmitCards ?? true) {
+        await enqueue(tx, createEvent(AllocationCommitted, { runId, cohort: run.cohort }, now));
+      }
     });
   } catch (err: any) {
     // Unique index violation: another run of this cohort is already official.
