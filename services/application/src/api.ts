@@ -121,6 +121,38 @@ export function createApi(options: ApiOptions) {
     res.json({ received: true });
   });
 
+  app.get('/admin/stats', async (req, res) => {
+    requireRole(tokenSecret, req, 'admin');
+    const group = async (column: string) =>
+      (await db.execute(sql`select ${sql.identifier(column)} as name, count(*)::int as value from applicants group by 1 order by 1`)).rows;
+    const daily = await db.execute(sql`
+      select to_char(applied_at at time zone 'Asia/Kolkata', 'YYYY-MM-DD') as day, count(*)::int as value
+        from applicants group by 1 order by 1 desc limit 14`);
+    res.json({ byFeeStatus: await group('fee_status'), byCategory: await group('category'), daily: daily.rows.reverse() });
+  });
+
+  // A list for staff: no identity number, phone or password hash.
+  app.get('/admin/applications', async (req, res) => {
+    requireRole(tokenSecret, req, 'admin');
+    const { page, size, search } = z
+      .object({
+        page: z.coerce.number().int().min(1).default(1),
+        size: z.coerce.number().int().min(1).max(100).default(10),
+        search: z.string().max(50).default(''),
+      })
+      .parse(req.query);
+    const like = `%${search.replace(/[\\%_]/g, '\\$&')}%`;
+    const matches = sql`name ilike ${like} or 'SSRB' || lpad(seq::text, 7, '0') ilike ${like}`;
+    const rows = await db.execute(sql`
+      select seq, name, category, fee_status as "feeStatus", needs_ground_floor as "needsGroundFloor",
+             needs_scribe as "needsScribe", applied_at as "appliedAt", count(*) over()::int as total
+        from applicants where ${matches} order by seq desc limit ${size} offset ${(page - 1) * size}`);
+    res.json({
+      total: rows.rows[0]?.total ?? 0,
+      items: rows.rows.map(({ seq, total, ...r }: any) => ({ applicationNo: applicationNo(Number(seq)), ...r })),
+    });
+  });
+
   app.get('/admin/applications/:applicationNo', async (req, res) => {
     requireRole(tokenSecret, req, 'admin');
     const seq = Number(/^SSRB(\d+)$/.exec(req.params.applicationNo)?.[1]);

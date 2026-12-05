@@ -239,3 +239,19 @@ describe('sign in', () => {
     expect(wrongPassword.body).toEqual(wrongNumber.body);
   });
 });
+
+describe('staff list', () => {
+  it('is for staff only and leaves out sensitive fields', async () => {
+    const a = await apply();
+    expect((await send('GET', `${api}/admin/applications`, undefined, a.token)).status).toBe(403);
+    expect((await send('GET', `${api}/admin/stats`)).status).toBe(401);
+
+    const list = await send('GET', `${api}/admin/applications?search=${a.applicationNo}`, undefined, adminToken);
+    expect(list.body.total).toBe(1);
+    expect(Object.keys(list.body.items[0]).sort()).toEqual(
+      ['applicationNo', 'appliedAt', 'category', 'feeStatus', 'name', 'needsGroundFloor', 'needsScribe'].sort(),
+    );
+    // A wildcard typed into search is treated as text.
+    expect((await send('GET', `${api}/admin/applications?search=%25`, undefined, adminToken)).body.total).toBe(0);
+  });
+});

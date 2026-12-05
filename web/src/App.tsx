@@ -1,32 +1,47 @@
-import { useState } from 'react';
-import { Admin } from './Admin';
-import { Applicant } from './Applicant';
-import { Verify } from './Verify';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { ApplicantShell, StaffShell } from './components/layout/Shell';
+import { AntApp, ConfigProvider } from './components/ui';
+import { Landing } from './pages/Landing';
+import { StaffLogin } from './pages/StaffLogin';
+import { Verify } from './pages/Verify';
+import { AdmitCard } from './pages/applicant/AdmitCard';
+import { Dashboard } from './pages/applicant/Dashboard';
+import { Result } from './pages/applicant/Result';
+import { Allocation } from './pages/staff/Allocation';
+import { Applications } from './pages/staff/Applications';
+import { Exams } from './pages/staff/Exams';
+import { Overview } from './pages/staff/Overview';
+import { antdTheme } from './theme/antdTheme';
+
+function Home() {
+  // The QR code on an admit card opens /?verify=<token>.
+  const verify = new URLSearchParams(location.search).get('verify');
+  return verify ? <Verify token={verify} /> : <Landing />;
+}
 
 export function App() {
-  const [view, setView] = useState<'applicant' | 'admin'>('applicant');
-  const verify = new URLSearchParams(location.search).get('verify');
-  if (verify) {
-    return (
-      <main>
-        <h1>ParikshaHub</h1>
-        <Verify token={verify} />
-      </main>
-    );
-  }
   return (
-    <main>
-      <h1>ParikshaHub</h1>
-      <p className="note">Saptagiri State Recruitment Board (fictional). Demo system: do not enter real personal data.</p>
-      <nav>
-        <button aria-current={view === 'applicant' ? 'page' : undefined} onClick={() => setView('applicant')}>
-          Applicant
-        </button>
-        <button aria-current={view === 'admin' ? 'page' : undefined} onClick={() => setView('admin')}>
-          Exam staff
-        </button>
-      </nav>
-      {view === 'applicant' ? <Applicant /> : <Admin />}
-    </main>
+    <ConfigProvider theme={antdTheme()}>
+      <AntApp>
+        <BrowserRouter>
+          <Routes>
+            <Route path="/" element={<Home />} />
+            <Route path="/staff/login" element={<StaffLogin />} />
+            <Route path="/me" element={<ApplicantShell />}>
+              <Route index element={<Dashboard />} />
+              <Route path="admit-card" element={<AdmitCard />} />
+              <Route path="result" element={<Result />} />
+            </Route>
+            <Route path="/staff" element={<StaffShell />}>
+              <Route index element={<Overview />} />
+              <Route path="applications" element={<Applications />} />
+              <Route path="allocation" element={<Allocation />} />
+              <Route path="exams" element={<Exams />} />
+            </Route>
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </BrowserRouter>
+      </AntApp>
+    </ConfigProvider>
   );
 }

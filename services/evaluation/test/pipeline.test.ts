@@ -188,6 +188,8 @@ describe('scenario 10: revised key', () => {
       const delta = seen.changes[0].questions.reduce((s: number, q: any) => s + q.marksAfter - q.marksBefore, 0);
       expect(delta).toBe(seen.marks[1].raw - seen.marks[0].raw);
       expect((await fetch(url)).status).toBe(401);
+      // Published marks cannot be changed quietly by another key.
+      await expect(publishKey(deps, EXAM, 'final', provisional)).rejects.toThrow('already published');
     } finally {
       server.close();
     }

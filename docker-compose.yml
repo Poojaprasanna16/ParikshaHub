@@ -228,6 +228,7 @@ services:
     depends_on:
       application: { condition: service_healthy }
       examops: { condition: service_healthy }
+      evaluation: { condition: service_healthy }
 
   scenario:
     <<: *app

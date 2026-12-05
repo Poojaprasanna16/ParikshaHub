@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto';
 import express from 'express';
 import { z } from 'zod';
-import { encodeSheet, generateSheet, handleErrors, issueToken, log, requireEnv } from '@ph/shared';
+import { encodeSheet, generateSheet, handleErrors, HttpError, issueToken, log, requireEnv, requireRole } from '@ph/shared';
 
 const evaluation = requireEnv('EVALUATION_URL');
 const secret = requireEnv('TOKEN_SECRET');
@@ -14,7 +14,9 @@ const request = z.object({
   batchId: z.string(),
   seed: z.number().int(),
   from: z.number().int().min(0).default(0),
-  count: z.number().int().min(1).max(20_000),
+  count: z.number().int().min(0).max(20_000),
+  /** Real candidates to produce sheets for, in addition to the generated ones. */
+  candidates: z.array(z.object({ applicationNo: z.string(), shift: z.number().int().min(1).max(3) })).max(2000).default([]),
   /** The connection drops after this many files; the next one arrives cut off. */
   breakAfter: z.number().int().min(0).optional(),
   /** Positions whose image a machine cannot judge. */
@@ -31,6 +33,12 @@ async function upload(input: z.infer<typeof request>) {
     if (input.corrupt.includes(i)) image = image.subarray(0, image.length - 500);
     files.set(createHash('sha256').update(image).digest('hex'), image);
   }
+
+  input.candidates.forEach((who, i) => {
+    const image = encodeSheet({ ...generateSheet(input.seed, i), ...who }, { smudged: false });
+    files.set(createHash('sha256').update(image).digest('hex'), image);
+  });
+  if (files.size === 0) throw new HttpError(400, 'nothing to upload');
 
   const base = `${evaluation}/hub/exams/${input.examId}`;
   const registered = await fetch(`${base}/batches/${input.batchId}`, {
@@ -74,6 +82,7 @@ const app = express();
 app.use(express.json());
 app.get('/health', (_req, res) => void res.json({ ok: true }));
 app.post('/_sim/upload', async (req, res) => {
+  requireRole(secret, req, 'admin');
   res.json(await upload(request.parse(req.body)));
 });
 app.use(handleErrors);

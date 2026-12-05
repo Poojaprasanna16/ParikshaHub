@@ -76,6 +76,16 @@ nothing. A hub lists its files first, which also tells the system what is missin
 bubbles; the candidate number and shift are text in the file header, standing in
 for a barcode. Reading it is real pixel work, but far simpler than real OMR.
 
+**12. Ant Design and Recharts for the web pages.** Ready tables, forms and charts
+keep the time on the backend. Ant Design is imported only in `web/src/components/ui`
+(the theme file takes its type), Recharts only in `components/charts`, and colours
+are defined once in `theme.css`. Pages refresh by polling, which is enough for
+this and needs no extra server part. Cost: a large script (about 520 kB gzipped),
+which should be split before result day.
+
+**13. No answer key after publication.** Changing published marks needs a numbered
+revision with a reason (invariant 9). That is not built, so the key is refused.
+
 ## Known limitations
 
 - The evaluation service does not check sheets against the list of seated
@@ -83,8 +93,10 @@ for a barcode. Reading it is real pixel work, but far simpler than real OMR.
   unless attendance says they were present, and that check is not built either.
 - Publication only fixes which marks become visible and when. There is no merit
   list, rank or read model yet.
-- Scanning, scoring and marks have no web pages.
-
+- The staff pages make up demo answer keys and ask the hub simulator for sheets.
+  A real key would be uploaded by the examiners.
+- The web pages have no automated tests; they were checked by driving them in a
+  headless browser on a desktop-sized screen.
 - Admit cards are verified by the exam operations service, not yet by a read model
   that survives it being down.
 - A card without an uploaded photo shows an empty box.
@@ -96,8 +108,8 @@ for a barcode. Reading it is real pixel work, but far simpler than real OMR.
   broken for them until incremental allocation exists.
 - No application closing date.
 - Killing the allocation worker mid-run has not been tested live.
-- Simulator fault switches have no authentication.
-- Web pages cover only application, payment and allocation. Sign-in has no attempt limit.
+- Payment gateway fault switches have no authentication.
+- Sign-in has no attempt limit.
 
 ## Use of AI
 
