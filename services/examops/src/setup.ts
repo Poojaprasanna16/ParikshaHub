@@ -1,8 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { Redis } from 'ioredis';
-import { createClock, createDb, requireEnv, runMigrations } from '@ph/shared';
+import { createClock, createDb, createStorage, requireEnv, runMigrations } from '@ph/shared';
 import { seedCentres } from './runs';
-import { createStorage } from './storage';
 
 export async function setup() {
   const url = requireEnv('DATABASE_URL');

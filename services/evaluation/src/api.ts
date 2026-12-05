@@ -1,0 +1,177 @@
+import express from 'express';
+import { and, asc, eq, sql } from 'drizzle-orm';
+import { z } from 'zod';
+import { handleErrors, HttpError, OPTIONS, QUESTIONS, requireRole, traceRequests } from '@ph/shared';
+import { blockers, dismissImage, publishKey, receiveImage, recordAttendance, registerBatch, reviewSheet, schedulePublication, type Deps } from './pipeline';
+import { explainChange, type ShiftKeys } from './scoring';
+import { answerKeys, applicantNumbers, exams, images, sheets } from './schema';
+
+export interface ApiOptions extends Deps {
+  tokenSecret: string;
+  allowFaults: boolean;
+  setFault: (afterChunks: number) => Promise<void>;
+  faultCount: () => Promise<number>;
+}
+
+const id = z.string().regex(/^[\w-]{1,60}$/);
+const hex = z.string().regex(/^[0-9a-f]{64}$/);
+const question = z.object({ accept: z.array(z.enum(OPTIONS)), dropped: z.boolean().optional() })
+  .refine((q) => q.dropped || q.accept.length > 0, 'a question needs an accepted answer unless dropped');
+const paper = z.array(question).length(QUESTIONS);
+const keyBody = z.object({ kind: z.enum(['provisional', 'final']), shifts: z.object({ '1': paper, '2': paper, '3': paper }) });
+
+export function createApi(options: ApiOptions) {
+  const { db, clock, tokenSecret } = options;
+  const app = express();
+  app.use(traceRequests);
+  app.use(express.json({ limit: '5mb' }));
+  app.get('/health', async (_req, res) => {
+    await db.execute(sql`select 1`);
+    res.json({ ok: true });
+  });
+
+  // Scanning hubs.
+  app.use('/hub', (req, _res, next) => {
+    requireRole(tokenSecret, req, 'hub');
+    next();
+  });
+  app.put('/hub/exams/:examId/batches/:batchId', async (req, res) => {
+    const hubId = requireRole(tokenSecret, req, 'hub').subject;
+    const { files } = z.object({ files: z.array(hex).min(1).max(20_000) }).parse(req.body);
+    res.json({ missing: await registerBatch(options, id.parse(req.params.examId), id.parse(req.params.batchId), hubId, files) });
+  });
+  app.put('/hub/exams/:examId/files/:sha256', express.raw({ type: '*/*', limit: '2mb' }), async (req, res) => {
+    if (!Buffer.isBuffer(req.body)) throw new HttpError(400, 'send the image bytes');
+    res.json({ status: await receiveImage(options, id.parse(req.params.examId), hex.parse(req.params.sha256), req.body) });
+  });
+  app.post('/hub/exams/:examId/attendance', async (req, res) => {
+    const records = z.array(z.object({ applicationNo: id, present: z.boolean(), recordedAt: z.iso.datetime() })).max(2000).parse(req.body);
+    for (const r of records) await recordAttendance(options, id.parse(req.params.examId), r.applicationNo, r.present, new Date(r.recordedAt));
+    res.json({ recorded: records.length });
+  });
+
+  // Candidates: their own marks only, and nothing before the announced time.
+  app.get('/me/marks/:examId', async (req, res) => {
+    const applicantId = requireRole(tokenSecret, req, 'applicant').subject;
+    const examId = id.parse(req.params.examId);
+    const [exam] = await db.select().from(exams).where(eq(exams.id, examId));
+    const now = await clock.now();
+    if (!exam?.publishAt || now < exam.publishAt) return void res.json({ published: false });
+
+    const [who] = await db.select().from(applicantNumbers).where(eq(applicantNumbers.applicantId, applicantId));
+    const record = who && (await explain(examId, who.applicationNo, exam.publishedNormalisation!));
+    res.json({ published: true, ...record });
+  });
+
+  async function explain(examId: string, applicationNo: string, upTo?: number) {
+    const [sheet] = await db.select().from(sheets).where(and(eq(sheets.examId, examId), eq(sheets.applicationNo, applicationNo)));
+    if (!sheet) return undefined;
+    const keys = await db.select().from(answerKeys).where(eq(answerKeys.examId, examId)).orderBy(asc(answerKeys.version));
+    const marks = (
+      await db.execute(sql`
+        select sc.key_version as "keyVersion", sc.raw::float as raw, sc.correct, sc.wrong, sc.image_sha256 as "imageSha256",
+               n.version as "normalisationVersion", ns.normalised::float as normalised
+          from scores sc
+          left join normalisations n on n.exam_id = sc.exam_id and n.key_version = sc.key_version
+               and n.version <= ${upTo ?? 1_000_000}
+          left join normalised_scores ns on ns.exam_id = n.exam_id and ns.version = n.version
+               and ns.application_no = sc.application_no
+         where sc.exam_id = ${examId} and sc.application_no = ${applicationNo}
+         order by sc.key_version, n.version`)
+    ).rows;
+    const shift = String(sheet.shift) as keyof ShiftKeys;
+    const changes = keys.slice(1).map((k, i) => ({
+      fromKeyVersion: keys[i]!.version,
+      toKeyVersion: k.version,
+      questions: sheet.answers ? explainChange(sheet.answers, keys[i]!.shifts[shift], k.shifts[shift]) : [],
+    }));
+    return { applicationNo, shift: sheet.shift, marks, changes };
+  }
+
+  // Exam staff.
+  app.use('/admin', (req, _res, next) => {
+    requireRole(tokenSecret, req, 'admin');
+    next();
+  });
+  app.post('/admin/exams/:examId/keys', async (req, res) => {
+    const { kind, shifts } = keyBody.parse(req.body);
+    res.status(201).json({ version: await publishKey(options, id.parse(req.params.examId), kind, shifts as ShiftKeys) });
+  });
+
+  app.get('/admin/exams/:examId/summary', async (req, res) => {
+    const examId = id.parse(req.params.examId);
+    const counts = (
+      await db.execute(sql`
+        select (select count(distinct sha256) from batch_files where exam_id = ${examId})::int as "filesListed",
+               (select count(*) from images where exam_id = ${examId})::int as images,
+               (select count(*) from sheets where exam_id = ${examId})::int as sheets,
+               (select count(distinct application_no) from sheets where exam_id = ${examId})::int as candidates,
+               (select coalesce(max(version), 0) from answer_keys where exam_id = ${examId})::int as "keyVersion",
+               (select coalesce(max(version), 0) from normalisations where exam_id = ${examId})::int as "normalisationVersion",
+               (select coalesce(max(key_version), 0) from normalisations where exam_id = ${examId})::int as "normalisedKeyVersion"`)
+    ).rows[0];
+    res.json({ ...counts, blockers: await blockers(db, examId), crashes: await options.faultCount() });
+  });
+
+  /** Every current mark with what produced it. */
+  app.get('/admin/exams/:examId/marks', async (req, res) => {
+    const examId = id.parse(req.params.examId);
+    const rows = await db.execute(sql`
+      select ns.application_no as "applicationNo", sc.raw::float as raw, ns.normalised::float as normalised,
+             sc.key_version as "keyVersion", ns.version as "normalisationVersion", sc.image_sha256 as "imageSha256"
+        from normalisations n
+        join normalised_scores ns on ns.exam_id = n.exam_id and ns.version = n.version
+        join scores sc on sc.exam_id = n.exam_id and sc.key_version = n.key_version and sc.application_no = ns.application_no
+       where n.exam_id = ${examId}
+         and n.version = (select max(version) from normalisations where exam_id = ${examId})
+       order by ns.application_no`);
+    res.json(rows.rows);
+  });
+
+  app.get('/admin/exams/:examId/sheets/:applicationNo/explain', async (req, res) => {
+    const record = await explain(id.parse(req.params.examId), id.parse(req.params.applicationNo));
+    if (!record) throw new HttpError(404, 'no sheet for this candidate');
+    res.json(record);
+  });
+
+  app.get('/admin/exams/:examId/review', async (req, res) => {
+    const examId = id.parse(req.params.examId);
+    res.json({
+      sheets: await db
+        .select({ applicationNo: sheets.applicationNo, shift: sheets.shift, imageSha256: sheets.imageSha256 })
+        .from(sheets)
+        .where(and(eq(sheets.examId, examId), sql`${sheets.answers} is null`))
+        .limit(500),
+      problemImages: await db
+        .select({ sha256: images.sha256, status: images.status, applicationNo: images.applicationNo, note: images.note })
+        .from(images)
+        .where(and(eq(images.examId, examId), sql`${images.status} in ('corrupt', 'conflict')`))
+        .limit(500),
+    });
+  });
+  app.post('/admin/exams/:examId/review/:applicationNo', async (req, res) => {
+    const { answers } = z.object({ answers: z.string().regex(/^[ABCD*-]{150}$/) }).parse(req.body);
+    await reviewSheet(options, id.parse(req.params.examId), id.parse(req.params.applicationNo), answers);
+    res.json({ saved: true });
+  });
+  app.post('/admin/exams/:examId/images/:sha256/dismiss', async (req, res) => {
+    const { note } = z.object({ note: z.string().min(3) }).parse(req.body);
+    await dismissImage(options, id.parse(req.params.examId), hex.parse(req.params.sha256), note);
+    res.json({ dismissed: true });
+  });
+  app.post('/admin/exams/:examId/publication', async (req, res) => {
+    const { at } = z.object({ at: z.iso.datetime() }).parse(req.body);
+    await schedulePublication(options, id.parse(req.params.examId), new Date(at));
+    res.json({ publishAt: at });
+  });
+
+  app.post('/admin/faults/scoring-crash', async (req, res) => {
+    if (!options.allowFaults) throw new HttpError(403, 'fault injection is disabled');
+    const { afterChunks } = z.object({ afterChunks: z.number().int().positive() }).parse(req.body);
+    await options.setFault(afterChunks);
+    res.json({ armed: afterChunks });
+  });
+
+  app.use(handleErrors);
+  return app;
+}

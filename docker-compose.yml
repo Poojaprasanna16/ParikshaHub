@@ -32,6 +32,17 @@ x-examops-env: &examops-env
   TOKEN_SECRET: ${TOKEN_SECRET:-local-token-secret}
   ALLOW_TIME_TRAVEL: "true"
 
+x-evaluation-env: &evaluation-env
+  DATABASE_URL: postgres://evaluation:evaluation@postgres:5432/evaluation
+  RABBITMQ_URL: amqp://pariksha:pariksha@rabbitmq:5672
+  REDIS_URL: redis://redis:6379
+  TOKEN_SECRET: ${TOKEN_SECRET:-local-token-secret}
+  S3_ENDPOINT: http://objects:7070
+  S3_ACCESS_KEY: pariksha
+  S3_SECRET_KEY: pariksha-local-secret
+  ALLOW_TIME_TRAVEL: "true"
+  ALLOW_FAULTS: "true"
+
 x-application-env: &application-env
   DATABASE_URL: postgres://application:application@postgres:5432/application
   RABBITMQ_URL: amqp://pariksha:pariksha@rabbitmq:5672
@@ -152,12 +163,51 @@ services:
   # Worker; safe to run several: docker compose up -d --scale admit-card-worker=4
   admit-card-worker:
     <<: *app
+    deploy: { replicas: 2 }
     working_dir: /app/services/examops
     command: ["node", "--import", "tsx", "src/admit-card-worker.ts"]
     environment:
       <<: *examops-env
       SERVICE_NAME: admit-card-worker
     depends_on: *examops-ready
+
+  # Hub uploads, answer keys, scoring and normalisation.
+  evaluation:
+    <<: *app
+    working_dir: /app/services/evaluation
+    command: ["node", "--import", "tsx", "src/main.ts"]
+    environment:
+      <<: *evaluation-env
+      SERVICE_NAME: evaluation
+    ports: ["8083:3000"]
+    depends_on: *examops-ready
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 3s
+      retries: 30
+
+  # Reads sheet images, scores and normalises. Scale: --scale evaluation-worker=3
+  evaluation-worker:
+    <<: *app
+    deploy: { replicas: 2 }
+    working_dir: /app/services/evaluation
+    command: ["node", "--import", "tsx", "src/worker.ts"]
+    environment:
+      <<: *evaluation-env
+      SERVICE_NAME: evaluation-worker
+    depends_on: *examops-ready
+
+  hub-sim:
+    <<: *app
+    working_dir: /app/simulators/hub
+    command: ["node", "--import", "tsx", "src/main.ts"]
+    environment:
+      SERVICE_NAME: hub-sim
+      EVALUATION_URL: http://evaluation:3000
+      TOKEN_SECRET: ${TOKEN_SECRET:-local-token-secret}
+    ports: ["4002:4000"]
+    depends_on:
+      evaluation: { condition: service_healthy }
 
   gateway-sim:
     <<: *app
@@ -191,12 +241,16 @@ services:
       API_URL: http://application:3000
       GATEWAY_SIM_URL: http://gateway-sim:4000
       EXAMOPS_URL: http://examops:3000
+      EVALUATION_URL: http://evaluation:3000
+      HUB_SIM_URL: http://hub-sim:4000
       TOKEN_SECRET: ${TOKEN_SECRET:-local-token-secret}
     depends_on:
       application: { condition: service_healthy }
       examops: { condition: service_healthy }
       allocation-worker: { condition: service_started }
       admit-card-worker: { condition: service_started }
+      evaluation-worker: { condition: service_started }
+      hub-sim: { condition: service_started }
       gateway-sim: { condition: service_started }
 
   test:
@@ -210,6 +264,7 @@ services:
       EXAMOPS_TEST_DATABASE_URL: postgres://examops_test:examops_test@postgres:5432/examops_test
       RABBITMQ_URL: amqp://pariksha:pariksha@rabbitmq:5672
       REDIS_URL: redis://redis:6379
+      EVALUATION_TEST_DATABASE_URL: postgres://evaluation_test:evaluation_test@postgres:5432/evaluation_test
       S3_ENDPOINT: http://objects:7070
       S3_ACCESS_KEY: pariksha
       S3_SECRET_KEY: pariksha-local-secret

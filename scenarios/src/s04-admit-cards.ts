@@ -40,7 +40,9 @@ export async function run(ctx: Context) {
       lastProgress = Date.now();
       console.log(`  --  ${state.ready} ready, ${state.pending} pending, worker crashes ${state.crashes - crashesBefore}`);
     }
-    if (Date.now() - lastProgress > 180_000) throw new Error(`stuck at ${state.ready} of ${TOTAL}`);
+    if (Date.now() - lastProgress > 180_000) {
+      throw new Error(`no progress for 3 minutes at ${state.ready} of ${TOTAL}: is an earlier bulk run still queued?`);
+    }
   }
   const seconds = (Date.now() - started) / 1000;
 

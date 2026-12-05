@@ -30,3 +30,8 @@ REVOKE CONNECT ON DATABASE application_test FROM PUBLIC;
 CREATE ROLE examops_test LOGIN PASSWORD 'examops_test';
 CREATE DATABASE examops_test OWNER examops_test;
 REVOKE CONNECT ON DATABASE examops_test FROM PUBLIC;
+
+-- Used only by the evaluation service's tests.
+CREATE ROLE evaluation_test LOGIN PASSWORD 'evaluation_test';
+CREATE DATABASE evaluation_test OWNER evaluation_test;
+REVOKE CONNECT ON DATABASE evaluation_test FROM PUBLIC;

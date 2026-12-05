@@ -8,7 +8,12 @@
 | 2 Allocation of 9 lakh applicants | passes: test (20,000) and runner (900,000, about 25 s per run on an 8-core laptop) |
 | 4 Admit cards, worker killed halfway | passes: test and runner (5,000 cards, 82 per second with 2 workers on an 8-core laptop, so about 3 hours for 9 lakh) |
 | 5 Photo change | test passes; no runner scenario yet |
-| 3, 6 to 18 | not built yet |
+| 7 Broken and repeated uploads | passes: test and runner |
+| 10 Revised key | passes: test and runner |
+| 11 Crash while re-scoring | passes: runner (3,000 sheets, not 3 lakh) |
+| 8 Review queue | partly: covered by a test; no runner scenario |
+| 15 Attendance, 16 Corrupt image | partly: core behaviour tested; no runner scenario, no alert beyond an error log |
+| 3, 6, 9, 12, 13, 14, 17, 18 | not built (17 has a unit test of event versioning only) |
 
 ## Open questions and what was decided
 
@@ -20,6 +25,11 @@
 | All three districts full | Nearest district by district number from the first choice. | The brief gives no map. A real system needs a distance table. |
 | Who chooses the shift? | The system: the emptiest centre and shift in the district. | Candidates state districts only. Keeps shifts balanced for normalisation. |
 | Scribes | Recorded for the centre; not a seat constraint. | The brief gives no scribe capacity. |
+| Does scoring wait for unreadable sheets? | Scoring does not; normalisation does. | The mean and deviation depend on every sheet, so normalising without them would give wrong marks. |
+| Two different images for one candidate | Neither replaces the other; staff must dismiss one. | The system cannot know which is true. |
+| Two bubbles filled | Counted as a wrong answer. | Usual OMR practice; an assumption. |
+| A shift where all raw marks are equal | Normalised mark is the overall mean. | The formula would divide by zero. |
+| Standard deviation | Population, not sample. | The whole population is marked. |
 | Not enough seats | The run fails and seats nobody. | A partial seating would silently drop candidates. |
 
 ## Decision records
@@ -52,12 +62,35 @@ next version in one transaction.
 **7. Versity S3 Gateway as object store.** The MinIO image we first chose could not
 be pulled. This one is small and keeps files on a volume.
 
+**8. One answer key version covers all three shifts.** A revision cannot be
+applied to some shifts and not others, which is what went wrong last year.
+
+**9. Marks are never overwritten.** Scores are stored per key version and
+normalised marks per normalisation version, so every mark traces to an image, a key
+and a normalisation, and a change can be explained question by question.
+
+**10. Images are identified by content hash.** A repeated batch from any hub adds
+nothing. A hub lists its files first, which also tells the system what is missing.
+
+**11. The answer sheet is a simulated image.** A small greyscale bitmap with
+bubbles; the candidate number and shift are text in the file header, standing in
+for a barcode. Reading it is real pixel work, but far simpler than real OMR.
+
 ## Known limitations
+
+- The evaluation service does not check sheets against the list of seated
+  candidates, so a candidate who sat but has no uploaded sheet goes unnoticed
+  unless attendance says they were present, and that check is not built either.
+- Publication only fixes which marks become visible and when. There is no merit
+  list, rank or read model yet.
+- Scanning, scoring and marks have no web pages.
 
 - Admit cards are verified by the exam operations service, not yet by a read model
   that survives it being down.
 - A card without an uploaded photo shows an empty box.
 - Admit card rendering is CPU bound; about 41 cards per second per worker.
+- Bulk card runs queue one behind another: a second cohort waits for the first.
+  Urgent single cards do not wait.
 
 - Applications confirmed after a run is committed get no seat yet. Invariant 3 is
   broken for them until incremental allocation exists.

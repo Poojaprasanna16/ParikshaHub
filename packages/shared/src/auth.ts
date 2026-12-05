@@ -18,7 +18,7 @@ export async function checkPassword(password: string, stored: string): Promise<b
   return given.length === expected.length && timingSafeEqual(given, expected);
 }
 
-export type Role = 'applicant' | 'admin';
+export type Role = 'applicant' | 'admin' | 'hub';
 
 export interface Principal {
   role: Role;

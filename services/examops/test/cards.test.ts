@@ -10,6 +10,7 @@ import {
   AllocationCommitted,
   createDb,
   createEvent,
+  createStorage,
   decodeEvent,
   issueToken,
   outbox,
@@ -20,7 +21,6 @@ import { createApi } from '../src/api';
 import { qrToken, renderChunk, renderPending, replacePhoto, requeuePending, startCards, type Cards } from '../src/cards';
 import { commitRun, executeRun, requestRun, seedCentres, seedSynthetic } from '../src/runs';
 import { admitCards } from '../src/schema';
-import { createStorage } from '../src/storage';
 
 const env = (name: string, fallback: string) => process.env[name] ?? fallback;
 const DB_URL = env('EXAMOPS_TEST_DATABASE_URL', 'postgres://examops_test:examops_test@localhost:55432/examops_test');

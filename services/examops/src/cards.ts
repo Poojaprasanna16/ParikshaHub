@@ -13,11 +13,11 @@ import {
   type Clock,
   type Db,
   type Envelope,
+  type Storage,
   type Tx,
 } from '@ph/shared';
 import { renderCard } from './card-pdf';
 import { admitCards, assignments, candidatePhotos, candidates, centres } from './schema';
-import type { Storage } from './storage';
 
 export const CHUNK_SIZE = 200;
 const PARALLEL = 8;

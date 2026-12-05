@@ -53,7 +53,8 @@ export function createApi(deps: CardDeps) {
   });
 
   app.post('/admin/allocation/runs/:id/commit', async (req, res) => {
-    await commitRun(db, clock, runId(req.params.id));
+    const options = z.object({ releaseAdmitCards: z.boolean().optional() }).parse(req.body ?? {});
+    await commitRun(db, clock, runId(req.params.id), options);
     res.json({ committed: true });
   });
 
