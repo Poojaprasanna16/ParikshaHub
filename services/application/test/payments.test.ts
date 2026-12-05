@@ -44,7 +44,7 @@ beforeAll(async () => {
   // The callback URL is only known once the API is listening.
   const options = { baseUrl: sim, callbackUrl: '', timeoutMs: 200 };
   deps = { db, clock, gateway: httpGateway(options) };
-  api = await listen(createApi({ ...deps, tokenSecret, callbackSecret }));
+  api = await listen(createApi({ ...deps, tokenSecret, callbackSecret, adminPassword: 'test-admin' }));
   options.callbackUrl = `${api}/payments/callback`;
 });
 
@@ -73,6 +73,7 @@ async function apply(category = 'GEN') {
     identityNumber: `ID${randomInt(1e12)}`,
     name: 'Test Applicant',
     dateOfBirth: '2000-01-15',
+    password: 'test-password',
     phone: '9000000000',
     category,
     districtPreferences: [1, 2, 3],
@@ -213,10 +214,28 @@ describe('privacy', () => {
     const me = await send('GET', `${api}/applications/me`, undefined, mine.token);
     expect(me.body.applicationNo).toBe(mine.applicationNo);
     expect(me.body).not.toHaveProperty('identityNumber');
+    expect(me.body).not.toHaveProperty('passwordHash');
 
     const peek = await send('GET', `${api}/admin/applications/${theirs.applicationNo}`, undefined, mine.token);
     expect(peek.status).toBe(403);
     expect((await send('GET', `${api}/applications/me`)).status).toBe(401);
     expect((await send('GET', `${api}/applications/me`, undefined, `${mine.token}x`)).status).toBe(401);
+  });
+});
+
+describe('sign in', () => {
+  it('needs the right password and does not say which part was wrong', async () => {
+    const a = await apply();
+    const signIn = (applicationNo: string, password: string) =>
+      send('POST', `${api}/sessions`, { applicationNo, password });
+
+    const good = await signIn(a.applicationNo, 'test-password');
+    expect((await send('GET', `${api}/applications/me`, undefined, good.body.token)).body.applicationNo).toBe(
+      a.applicationNo,
+    );
+    const wrongPassword = await signIn(a.applicationNo, 'nope');
+    const wrongNumber = await signIn('SSRB9999999', 'test-password');
+    expect([wrongPassword.status, wrongNumber.status]).toEqual([401, 401]);
+    expect(wrongPassword.body).toEqual(wrongNumber.body);
   });
 });

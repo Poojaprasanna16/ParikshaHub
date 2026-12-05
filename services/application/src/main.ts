@@ -7,6 +7,7 @@ const server = createApi({
   ...deps,
   tokenSecret: requireEnv('TOKEN_SECRET'),
   callbackSecret: requireEnv('CALLBACK_SECRET'),
+  adminPassword: requireEnv('ADMIN_PASSWORD'),
 }).listen(3000, () => log.info('application service listening on 3000'));
 
 // The API serves even while the broker is down: events wait in the outbox.

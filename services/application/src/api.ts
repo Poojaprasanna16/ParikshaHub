@@ -1,13 +1,14 @@
 import express from 'express';
 import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { handleErrors, HttpError, issueToken, outbox, requireRole, traceRequests, verifySignature, withTrace } from '@ph/shared';
+import { checkPassword, handleErrors, hashPassword, HttpError, issueToken, outbox, requireRole, traceRequests, verifySignature, withTrace } from '@ph/shared';
 import { announceConfirmed, applicationNo, applyResult, payExamFee, type Deps } from './payments';
 import { applicants, paymentOrders, refunds } from './schema';
 
 export interface ApiOptions extends Deps {
   tokenSecret: string;
   callbackSecret: string;
+  adminPassword: string;
 }
 
 // Assumption (the brief does not say who is eligible): these categories pay nothing.
@@ -17,6 +18,7 @@ const newApplication = z.object({
   identityNumber: z.string().min(6).max(20),
   name: z.string().min(1).max(100),
   dateOfBirth: z.iso.date(),
+  password: z.string().min(8).max(100),
   phone: z.string().regex(/^\d{10}$/),
   category: z.enum(['GEN', 'OBC', 'SC', 'ST', 'PWD']),
   districtPreferences: z
@@ -47,14 +49,15 @@ export function createApi(options: ApiOptions) {
   });
 
   app.post('/applications', async (req, res) => {
-    const input = newApplication.parse(req.body);
+    const { password, ...input } = newApplication.parse(req.body);
+    const passwordHash = await hashPassword(password);
     const now = await clock.now();
     const waived = WAIVED_CATEGORIES.includes(input.category);
 
     const created = await db.transaction(async (tx) => {
       const [row] = await tx
         .insert(applicants)
-        .values({ ...input, feeStatus: waived ? 'waived' : 'unpaid', appliedAt: now })
+        .values({ ...input, passwordHash, feeStatus: waived ? 'waived' : 'unpaid', appliedAt: now })
         .onConflictDoNothing({ target: applicants.identityNumber })
         .returning();
       if (row && waived) await announceConfirmed(tx, row, now);
@@ -70,12 +73,29 @@ export function createApi(options: ApiOptions) {
     });
   });
 
+  app.post('/sessions', async (req, res) => {
+    const input = z.object({ applicationNo: z.string(), password: z.string() }).parse(req.body);
+    const seq = Number(/^SSRB(\d+)$/.exec(input.applicationNo)?.[1]);
+    const [row] = Number.isSafeInteger(seq) ? await db.select().from(applicants).where(eq(applicants.seq, seq)) : [];
+    // One message for both mistakes, so numbers cannot be probed.
+    if (!row || !(await checkPassword(input.password, row.passwordHash))) {
+      throw new HttpError(401, 'wrong application number or password');
+    }
+    res.json({ token: issueToken(tokenSecret, { role: 'applicant', subject: row.id }) });
+  });
+
+  app.post('/admin/sessions', (req, res) => {
+    const { username, password } = z.object({ username: z.string(), password: z.string() }).parse(req.body);
+    if (username !== 'admin' || password !== options.adminPassword) throw new HttpError(401, 'wrong username or password');
+    res.json({ token: issueToken(tokenSecret, { role: 'admin', subject: username }) });
+  });
+
   // There is deliberately no applicant route taking an ID: it comes from the token.
   app.get('/applications/me', async (req, res) => {
     const { subject } = requireRole(tokenSecret, req, 'applicant');
     const [row] = await db.select().from(applicants).where(eq(applicants.id, subject));
     if (!row) throw new HttpError(404, 'no such application');
-    const { id, seq, identityNumber, ...visible } = row;
+    const { id, seq, identityNumber, passwordHash, ...visible } = row;
     res.json({ applicationNo: applicationNo(seq), ...visible });
   });
 
