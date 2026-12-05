@@ -10,4 +10,6 @@ export * from './inbox';
 export * from './logger';
 export * from './outbox';
 export * from './schema';
+export * from './sheet';
+export * from './storage';
 export * from './trace';

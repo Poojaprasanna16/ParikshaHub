@@ -47,6 +47,24 @@ export const AdmitCardUrgent = defineEvent({
   schema: z.object({ cardId: z.uuid() }),
 });
 
+export const SheetReceived = defineEvent({
+  type: 'sheet.received',
+  version: 1,
+  schema: z.object({ examId: z.string(), sha256: z.string() }),
+});
+
+export const ScoreChunk = defineEvent({
+  type: 'score.chunk-requested',
+  version: 1,
+  schema: z.object({ examId: z.string(), keyVersion: z.number().int(), fromSeq: z.number().int(), toSeq: z.number().int() }),
+});
+
+export const NormalisationRequested = defineEvent({
+  type: 'normalisation.requested',
+  version: 1,
+  schema: z.object({ examId: z.string(), keyVersion: z.number().int() }),
+});
+
 const RETRIES = [1_000, 5_000, 30_000, 120_000];
 
 export const queues = {
@@ -68,6 +86,14 @@ export const queues = {
   // Separate queues, each with its own consumer: urgent work never queues behind bulk.
   admitCardsBulk: { name: 'examops.admit-cards.bulk', bindings: [AdmitCardChunk.type], retryDelaysMs: RETRIES },
   admitCardsUrgent: { name: 'examops.admit-cards.urgent', bindings: [AdmitCardUrgent.type], retryDelaysMs: RETRIES },
+  evaluationApplications: {
+    name: 'evaluation.application-confirmed',
+    bindings: [ApplicationConfirmed.type],
+    retryDelaysMs: RETRIES,
+  },
+  sheetImages: { name: 'evaluation.sheet-images', bindings: [SheetReceived.type], retryDelaysMs: RETRIES },
+  scoreChunks: { name: 'evaluation.score-chunks', bindings: [ScoreChunk.type], retryDelaysMs: RETRIES },
+  normalisation: { name: 'evaluation.normalisation', bindings: [NormalisationRequested.type], retryDelaysMs: RETRIES },
 } satisfies Record<string, QueueDef>;
 
 /** Every process declares all of these when it connects. */
