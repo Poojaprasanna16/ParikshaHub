@@ -14,4 +14,15 @@ export function createDb(url: string, max = 10) {
   return { db, close: () => pool.end() };
 }
 
-export const runMigrations = (db: Db, migrationsFolder: string) => migrate(db, { migrationsFolder });
+/** Safe to call from several copies at once: they queue on an advisory lock. */
+export async function runMigrations(url: string, migrationsFolder: string) {
+  const client = new pg.Client({ connectionString: url });
+  await client.connect();
+  try {
+    await client.query('select pg_advisory_lock(727001)');
+    await migrate(drizzle(client), { migrationsFolder });
+  } finally {
+    // Closing the connection releases the lock.
+    await client.end();
+  }
+}

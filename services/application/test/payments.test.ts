@@ -1,0 +1,222 @@
+// The real API, the real gateway simulator, real Postgres and Redis.
+import { randomInt, randomUUID } from 'node:crypto';
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { fileURLToPath } from 'node:url';
+import { sql } from 'drizzle-orm';
+import { Redis } from 'ioredis';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createClock, createDb, issueToken, runMigrations, sign } from '@ph/shared';
+import { createGatewaySim } from '../../../simulators/gateway/src/app';
+import { createApi } from '../src/api';
+import { httpGateway } from '../src/gateway-client';
+import { applyResult, processRefunds, reconcileOrders, type Deps } from '../src/payments';
+
+const DB_URL =
+  process.env.APPLICATION_TEST_DATABASE_URL ??
+  'postgres://application_test:application_test@localhost:55432/application_test';
+const REDIS_URL = process.env.REDIS_URL ?? 'redis://localhost:56379';
+const run = randomUUID().slice(0, 8);
+const callbackSecret = 'test-callback';
+const tokenSecret = 'test-token';
+
+const { db, close } = createDb(DB_URL);
+const redis = new Redis(REDIS_URL);
+const servers: Server[] = [];
+let api = '';
+let sim = '';
+let deps: Deps;
+
+async function listen(app: { listen(port: number, cb: () => void): Server }) {
+  const server = await new Promise<Server>((resolve) => {
+    const s: Server = app.listen(0, () => resolve(s));
+  });
+  servers.push(server);
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+}
+
+beforeAll(async () => {
+  await runMigrations(DB_URL, fileURLToPath(new URL('../drizzle', import.meta.url)));
+  await db.execute(sql`truncate applicants, payment_orders, refunds, outbox cascade`);
+  sim = await listen(createGatewaySim(redis, { secret: callbackSecret, prefix: `t${run}`, hangMs: 600 }));
+
+  const clock = createClock(redis, { allowTimeTravel: true, key: `t${run}:clock` });
+  // The callback URL is only known once the API is listening.
+  const options = { baseUrl: sim, callbackUrl: '', timeoutMs: 200 };
+  deps = { db, clock, gateway: httpGateway(options) };
+  api = await listen(createApi({ ...deps, tokenSecret, callbackSecret }));
+  options.callbackUrl = `${api}/payments/callback`;
+});
+
+afterAll(async () => {
+  for (const s of servers) {
+    s.closeAllConnections();
+    s.close();
+  }
+  const keys = await redis.keys(`t${run}:*`);
+  if (keys.length) await redis.del(...keys);
+  await redis.quit();
+  await close();
+});
+
+async function send(method: string, url: string, body?: unknown, token?: string) {
+  const res = await fetch(url, {
+    method,
+    headers: { 'content-type': 'application/json', ...(token && { authorization: `Bearer ${token}` }) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  return { status: res.status, body: (await res.json()) as any };
+}
+
+async function apply(category = 'GEN') {
+  const res = await send('POST', `${api}/applications`, {
+    identityNumber: `ID${randomInt(1e12)}`,
+    name: 'Test Applicant',
+    dateOfBirth: '2000-01-15',
+    phone: '9000000000',
+    category,
+    districtPreferences: [1, 2, 3],
+  });
+  expect(res.status).toBe(201);
+  return res.body as { applicationNo: string; token: string };
+}
+
+const adminToken = issueToken(tokenSecret, { role: 'admin', subject: 'a' });
+const pay = (token: string) => send('POST', `${api}/applications/me/pay`, undefined, token);
+const admin = async (no: string) => (await send('GET', `${api}/admin/applications/${no}`, undefined, adminToken)).body;
+const captures = async (no: string) => (await send('GET', `${sim}/_sim/references/${no}`)).body;
+const callback = (orderId: string) => send('POST', `${sim}/_sim/orders/${orderId}/callback`);
+const faults = (no: string, f: object) => send('PUT', `${sim}/_sim/faults/${no}`, f);
+
+describe('scenario 1: timeout, then the success callback twice, once an hour late', () => {
+  it('charges once and confirms once', async () => {
+    const a = await apply();
+    await faults(a.applicationNo, { payMode: 'timeout' });
+
+    expect((await pay(a.token)).status).toBe(202);
+    const { orderId } = (await admin(a.applicationNo)).orders[0];
+
+    expect((await callback(orderId)).body.delivered).toBe(true);
+    await deps.clock.advance(60 * 60 * 1000);
+    expect((await callback(orderId)).body.delivered).toBe(true);
+
+    expect((await captures(a.applicationNo)).captures).toHaveLength(1);
+    expect(await admin(a.applicationNo)).toMatchObject({
+      feeStatus: 'paid',
+      orders: [{ status: 'success' }],
+      refunds: [],
+      confirmationEvents: 1,
+    });
+  });
+});
+
+describe('exam fee', () => {
+  it('captures once when the applicant presses pay many times at once', async () => {
+    const a = await apply();
+    await Promise.all(Array.from({ length: 10 }, () => pay(a.token)));
+
+    expect((await captures(a.applicationNo)).captures).toHaveLength(1);
+    expect(await admin(a.applicationNo)).toMatchObject({ orders: [{ status: 'success' }], confirmationEvents: 1 });
+  });
+
+  it('confirms once when duplicate callbacks arrive together', async () => {
+    const a = await apply();
+    await faults(a.applicationNo, { payMode: 'timeout' });
+    await pay(a.token);
+    const { orderId } = (await admin(a.applicationNo)).orders[0];
+
+    await Promise.all(Array.from({ length: 10 }, () => callback(orderId)));
+
+    expect((await admin(a.applicationNo)).confirmationEvents).toBe(1);
+  });
+
+  it('settles by status query when no callback ever comes', async () => {
+    const a = await apply();
+    await faults(a.applicationNo, { payMode: 'timeout' });
+    await pay(a.token);
+    await db.execute(sql`update payment_orders set next_check_at = now()`);
+
+    await reconcileOrders(deps);
+
+    expect(await admin(a.applicationNo)).toMatchObject({ feeStatus: 'paid', confirmationEvents: 1 });
+  });
+
+  it('never turns a success back when a later answer disagrees', async () => {
+    const a = await apply();
+    await pay(a.token);
+    const { orderId } = (await admin(a.applicationNo)).orders[0];
+
+    await applyResult(deps, orderId, { status: 'failed' });
+
+    expect(await admin(a.applicationNo)).toMatchObject({ feeStatus: 'paid', orders: [{ status: 'success' }] });
+  });
+
+  it('retries a failed payment on the same order', async () => {
+    const a = await apply();
+    await faults(a.applicationNo, { outcome: 'failed' });
+    expect((await pay(a.token)).body.outcome).toBe('failed');
+    const first = (await admin(a.applicationNo)).orders[0].orderId;
+
+    await faults(a.applicationNo, { outcome: 'success' });
+    expect((await pay(a.token)).body.outcome).toBe('paid');
+
+    expect((await admin(a.applicationNo)).orders).toEqual([
+      expect.objectContaining({ orderId: first, status: 'success' }),
+    ]);
+  });
+
+  it('refunds an unexpected second capture exactly once', async () => {
+    const a = await apply();
+    await pay(a.token);
+    const { orderId } = (await admin(a.applicationNo)).orders[0];
+    // A misbehaving gateway reports another payment for the same order, twice.
+    const extra = { status: 'success' as const, paymentId: `pay_extra_${run}`, amountPaise: 500_00 };
+    await applyResult(deps, orderId, extra);
+    await applyResult(deps, orderId, extra);
+
+    await processRefunds(deps);
+    await processRefunds(deps);
+
+    expect((await admin(a.applicationNo)).refunds).toEqual([{ paymentId: extra.paymentId, status: 'done' }]);
+    expect(await redis.hget(`t${run}:refunds`, extra.paymentId)).toBe('50000');
+  });
+
+  it('rejects a callback with a wrong signature', async () => {
+    const a = await apply();
+    await faults(a.applicationNo, { payMode: 'timeout' });
+    await pay(a.token);
+    const { orderId } = (await admin(a.applicationNo)).orders[0];
+    const body = JSON.stringify({ orderId, status: 'success', paymentId: 'forged', amountPaise: 500_00 });
+
+    const res = await fetch(`${api}/payments/callback`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-signature': sign('wrong', body) },
+      body,
+    });
+
+    expect(res.status).toBe(401);
+    expect((await admin(a.applicationNo)).feeStatus).toBe('unpaid');
+  });
+
+  it('confirms a waived applicant without any payment', async () => {
+    const a = await apply('SC');
+    expect((await pay(a.token)).status).toBe(409);
+    expect(await admin(a.applicationNo)).toMatchObject({ feeStatus: 'waived', orders: [], confirmationEvents: 1 });
+  });
+});
+
+describe('privacy', () => {
+  it('shows an applicant only their own record', async () => {
+    const mine = await apply();
+    const theirs = await apply();
+
+    const me = await send('GET', `${api}/applications/me`, undefined, mine.token);
+    expect(me.body.applicationNo).toBe(mine.applicationNo);
+    expect(me.body).not.toHaveProperty('identityNumber');
+
+    const peek = await send('GET', `${api}/admin/applications/${theirs.applicationNo}`, undefined, mine.token);
+    expect(peek.status).toBe(403);
+    expect((await send('GET', `${api}/applications/me`)).status).toBe(401);
+    expect((await send('GET', `${api}/applications/me`, undefined, `${mine.token}x`)).status).toBe(401);
+  });
+});

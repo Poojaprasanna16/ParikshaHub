@@ -1,0 +1,47 @@
+import { sql } from 'drizzle-orm';
+import { bigserial, boolean, date, index, integer, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
+
+export const applicants = pgTable('applicants', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  seq: bigserial('seq', { mode: 'number' }).notNull().unique(),
+  /** One application per person. */
+  identityNumber: text('identity_number').notNull().unique(),
+  name: text('name').notNull(),
+  dateOfBirth: date('date_of_birth').notNull(),
+  phone: text('phone').notNull(),
+  category: text('category').notNull(),
+  districtPreferences: integer('district_preferences').array().notNull(),
+  needsGroundFloor: boolean('needs_ground_floor').notNull(),
+  needsScribe: boolean('needs_scribe').notNull(),
+  feeStatus: text('fee_status', { enum: ['unpaid', 'paid', 'waived'] }).notNull(),
+  appliedAt: timestamp('applied_at', { withTimezone: true }).notNull(),
+});
+
+export const paymentOrders = pgTable(
+  'payment_orders',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    applicantId: uuid('applicant_id').notNull().references(() => applicants.id),
+    purpose: text('purpose', { enum: ['exam_fee'] }).notNull(),
+    amountPaise: integer('amount_paise').notNull(),
+    status: text('status', { enum: ['pending', 'success', 'failed'] }).notNull(),
+    gatewayPaymentId: text('gateway_payment_id').unique(),
+    correlationId: text('correlation_id').notNull(),
+    checks: integer('checks').notNull().default(0),
+    nextCheckAt: timestamp('next_check_at', { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    // The guarantee behind "charged once": one fee order per applicant, ever.
+    unique('one_order_per_applicant_and_purpose').on(t.applicantId, t.purpose),
+    index('orders_to_check').on(t.nextCheckAt).where(sql`${t.status} = 'pending'`),
+  ],
+);
+
+/** Money to give back. The primary key makes each captured payment refundable once. */
+export const refunds = pgTable('refunds', {
+  gatewayPaymentId: text('gateway_payment_id').primaryKey(),
+  orderId: uuid('order_id').notNull().references(() => paymentOrders.id),
+  amountPaise: integer('amount_paise').notNull(),
+  status: text('status', { enum: ['requested', 'done'] }).notNull().default('requested'),
+  nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }).notNull().defaultNow(),
+});
