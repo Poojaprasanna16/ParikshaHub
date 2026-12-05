@@ -3,8 +3,9 @@ import { parseArgs } from 'node:util';
 import { createContext } from './context';
 import { checkInvariants } from './invariants';
 import * as s01 from './s01-payment';
+import * as s02 from './s02-allocation';
 
-const scenarios: Record<string, typeof s01> = { '1': s01 };
+const scenarios: Record<string, { title: string; run: typeof s01.run }> = { '1': s01, '2': s02 };
 
 const { positionals, values } = parseArgs({ allowPositionals: true, options: { seed: { type: 'string' } } });
 const which = positionals[0] ?? 'all';

@@ -19,12 +19,31 @@ export const ApplicationConfirmed = defineEvent({
   }),
 });
 
+/** Work order for the allocation worker. */
+export const AllocationRequested = defineEvent({
+  type: 'allocation.requested',
+  version: 1,
+  schema: z.object({ runId: z.uuid() }),
+});
+
+/** One allocation run is now the official seating. */
+export const AllocationCommitted = defineEvent({
+  type: 'allocation.committed',
+  version: 1,
+  schema: z.object({ runId: z.uuid(), cohort: z.string() }),
+});
+
 const RETRIES = [1_000, 5_000, 30_000, 120_000];
 
 export const queues = {
   examopsApplications: {
     name: 'examops.application-confirmed',
     bindings: [ApplicationConfirmed.type],
+    retryDelaysMs: RETRIES,
+  },
+  examopsAllocation: {
+    name: 'examops.allocation-requested',
+    bindings: [AllocationRequested.type],
     retryDelaysMs: RETRIES,
   },
 } satisfies Record<string, QueueDef>;

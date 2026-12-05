@@ -13,6 +13,13 @@ x-infra-ready: &infra-ready
   rabbitmq: { condition: service_healthy }
   redis: { condition: service_healthy }
 
+x-examops-env: &examops-env
+  DATABASE_URL: postgres://examops:examops@postgres:5432/examops
+  RABBITMQ_URL: amqp://pariksha:pariksha@rabbitmq:5672
+  REDIS_URL: redis://redis:6379
+  TOKEN_SECRET: ${TOKEN_SECRET:-local-token-secret}
+  ALLOW_TIME_TRAVEL: "true"
+
 x-application-env: &application-env
   DATABASE_URL: postgres://application:application@postgres:5432/application
   RABBITMQ_URL: amqp://pariksha:pariksha@rabbitmq:5672
@@ -90,6 +97,30 @@ services:
       SERVICE_NAME: payment-reconciler
     depends_on: *infra-ready
 
+  # Centres, candidates and seating. Also receives confirmed applications.
+  examops:
+    <<: *app
+    working_dir: /app/services/examops
+    command: ["node", "--import", "tsx", "src/main.ts"]
+    environment:
+      <<: *examops-env
+      SERVICE_NAME: examops
+    ports: ["8082:3000"]
+    depends_on: *infra-ready
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 3s
+      retries: 30
+
+  allocation-worker:
+    <<: *app
+    working_dir: /app/services/examops
+    command: ["node", "--import", "tsx", "src/allocation-worker.ts"]
+    environment:
+      <<: *examops-env
+      SERVICE_NAME: allocation-worker
+    depends_on: *infra-ready
+
   gateway-sim:
     <<: *app
     working_dir: /app/simulators/gateway
@@ -112,9 +143,12 @@ services:
       SERVICE_NAME: scenario
       API_URL: http://application:3000
       GATEWAY_SIM_URL: http://gateway-sim:4000
+      EXAMOPS_URL: http://examops:3000
       TOKEN_SECRET: ${TOKEN_SECRET:-local-token-secret}
     depends_on:
       application: { condition: service_healthy }
+      examops: { condition: service_healthy }
+      allocation-worker: { condition: service_started }
       gateway-sim: { condition: service_started }
 
   test:
@@ -125,6 +159,7 @@ services:
     environment:
       TEST_DATABASE_URL: postgres://shared_test:shared_test@postgres:5432/shared_test
       APPLICATION_TEST_DATABASE_URL: postgres://application_test:application_test@postgres:5432/application_test
+      EXAMOPS_TEST_DATABASE_URL: postgres://examops_test:examops_test@postgres:5432/examops_test
       RABBITMQ_URL: amqp://pariksha:pariksha@rabbitmq:5672
       REDIS_URL: redis://redis:6379
     depends_on: *infra-ready
