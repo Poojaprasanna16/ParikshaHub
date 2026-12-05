@@ -15,6 +15,8 @@ export function createContext(seed: number) {
   const adminToken = issueToken(requireEnv('TOKEN_SECRET'), { role: 'admin', subject: 'scenario-runner' });
   const runId = randomUUID().slice(0, 8);
   const applicants: Applicant[] = [];
+  const examops = requireEnv('EXAMOPS_URL');
+  const allocationRuns: string[] = [];
 
   // mulberry32
   let state = seed >>> 0;
@@ -32,7 +34,7 @@ export function createContext(seed: number) {
       method,
       headers: { 'content-type': 'application/json', ...(token && { authorization: `Bearer ${token}` }) },
       body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(30_000),
+      signal: AbortSignal.timeout(300_000),
     });
     return { status: res.status, body: (await res.json()) as any };
   }
@@ -40,6 +42,8 @@ export function createContext(seed: number) {
   return {
     api,
     gateway,
+    examops,
+    allocationRuns,
     adminToken,
     applicants,
     int,

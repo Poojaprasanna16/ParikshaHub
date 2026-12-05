@@ -6,6 +6,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 COPY packages/shared/package.json packages/shared/
 COPY services/application/package.json services/application/
+COPY services/examops/package.json services/examops/
 COPY simulators/gateway/package.json simulators/gateway/
 COPY scenarios/package.json scenarios/
 RUN npm ci

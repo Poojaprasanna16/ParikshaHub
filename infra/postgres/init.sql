@@ -25,3 +25,8 @@ REVOKE CONNECT ON DATABASE shared_test FROM PUBLIC;
 CREATE ROLE application_test LOGIN PASSWORD 'application_test';
 CREATE DATABASE application_test OWNER application_test;
 REVOKE CONNECT ON DATABASE application_test FROM PUBLIC;
+
+-- Used only by the examops service's tests.
+CREATE ROLE examops_test LOGIN PASSWORD 'examops_test';
+CREATE DATABASE examops_test OWNER examops_test;
+REVOKE CONNECT ON DATABASE examops_test FROM PUBLIC;
