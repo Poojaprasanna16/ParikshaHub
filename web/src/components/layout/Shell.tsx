@@ -7,24 +7,30 @@ import {
   IdcardOutlined,
   LogoutOutlined,
   ScanOutlined,
+  SolutionOutlined,
   TeamOutlined,
 } from '@ant-design/icons';
 import type { ReactNode } from 'react';
 import { Link, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { signOut, token, type Who } from '../../lib/session';
-import { Button, Layout, Menu } from '../ui';
+import { can, DEPARTMENT_NAMES, signOut, staffInfo, token, type Who } from '../../lib/session';
+import { Button, Flex, Layout, Menu, Tag } from '../ui';
 import { Brand } from './Brand';
 
 interface Item {
   path: string;
   label: string;
   icon: ReactNode;
+  /** Staff permission needed to see the page. */
+  need?: string;
 }
 
-function Shell({ who, items, title, loginPath }: { who: Who; items: Item[]; title: string; loginPath: string }) {
+function Shell({ who, items, title, loginPath }: { who: Who; items: Item[]; title: ReactNode; loginPath: string }) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
-  if (!token(who)) return <Navigate to={loginPath} replace />;
+  if (!token(who) || (who === 'staff' && !staffInfo())) return <Navigate to={loginPath} replace />;
+  const allowed = items.filter((i) => !i.need || can(i.need));
+  // A typed address for another department's page leads back to the overview.
+  const refused = items.some((i) => i.path === pathname && i.need && !can(i.need));
 
   return (
     <Layout className="shell">
@@ -36,12 +42,12 @@ function Shell({ who, items, title, loginPath }: { who: Who; items: Item[]; titl
           theme="dark"
           mode="inline"
           selectedKeys={[pathname]}
-          items={items.map((i) => ({ key: i.path, icon: i.icon, label: <Link to={i.path}>{i.label}</Link> }))}
+          items={allowed.map((i) => ({ key: i.path, icon: i.icon, label: <Link to={i.path}>{i.label}</Link> }))}
         />
       </Layout.Sider>
       <Layout>
         <Layout.Header className="shell__header">
-          <strong>{title}</strong>
+          {title}
           <Button
             icon={<LogoutOutlined />}
             onClick={() => {
@@ -53,7 +59,7 @@ function Shell({ who, items, title, loginPath }: { who: Who; items: Item[]; titl
           </Button>
         </Layout.Header>
         <Layout.Content className="shell__content">
-          <Outlet />
+          {refused ? <Navigate to="/staff" replace /> : <Outlet />}
         </Layout.Content>
       </Layout>
     </Layout>
@@ -64,7 +70,7 @@ export const ApplicantShell = () => (
   <Shell
     who="applicant"
     loginPath="/"
-    title="Applicant portal"
+    title={<strong>Applicant portal</strong>}
     items={[
       { path: '/me', label: 'My dashboard', icon: <HomeOutlined /> },
       { path: '/me/apply', label: 'Apply for exam', icon: <FormOutlined /> },
@@ -74,16 +80,25 @@ export const ApplicantShell = () => (
   />
 );
 
-export const StaffShell = () => (
-  <Shell
-    who="staff"
-    loginPath="/staff/login"
-    title="Exam staff console"
-    items={[
-      { path: '/staff', label: 'Overview', icon: <AppstoreOutlined /> },
-      { path: '/staff/applications', label: 'Applications', icon: <TeamOutlined /> },
-      { path: '/staff/allocation', label: 'Seats and admit cards', icon: <FileDoneOutlined /> },
-      { path: '/staff/exams', label: 'Scanning and marks', icon: <ScanOutlined /> },
-    ]}
-  />
-);
+export function StaffShell() {
+  const staff = staffInfo();
+  return (
+    <Shell
+      who="staff"
+      loginPath="/staff/login"
+      title={
+        <Flex gap={8} align="center">
+          <strong>{staff?.name}</strong>
+          <Tag color="blue">{DEPARTMENT_NAMES[staff?.department ?? '']}</Tag>
+        </Flex>
+      }
+      items={[
+        { path: '/staff', label: 'Overview', icon: <AppstoreOutlined /> },
+        { path: '/staff/applications', label: 'Applications', icon: <TeamOutlined />, need: 'applications.view' },
+        { path: '/staff/allocation', label: 'Seats and admit cards', icon: <FileDoneOutlined />, need: 'seats.manage' },
+        { path: '/staff/exams', label: 'Scanning and marks', icon: <ScanOutlined />, need: 'marks.view' },
+        { path: '/staff/accounts', label: 'Staff accounts', icon: <SolutionOutlined />, need: 'staff.manage' },
+      ]}
+    />
+  );
+}

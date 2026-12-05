@@ -37,7 +37,7 @@ async function listen(app: { listen(port: number, cb: () => void): Server }) {
 
 beforeAll(async () => {
   await runMigrations(DB_URL, fileURLToPath(new URL('../drizzle', import.meta.url)));
-  await db.execute(sql`truncate applicants, payment_orders, refunds, outbox cascade`);
+  await db.execute(sql`truncate applicants, payment_orders, refunds, outbox, staff_users cascade`);
   sim = await listen(createGatewaySim(redis, { secret: callbackSecret, prefix: `t${run}`, hangMs: 600 }));
 
   const clock = createClock(redis, { allowTimeTravel: true, key: `t${run}:clock` });
@@ -294,5 +294,25 @@ describe('registration, then application', () => {
     const both = await Promise.all([choose(a.token, 'SC'), choose(a.token, 'SC')]);
     expect(both.map((r) => r.status).sort()).toEqual([201, 409]);
     expect((await admin(a.applicationNo)).confirmationEvents).toBe(1);
+  });
+});
+
+describe('staff departments', () => {
+  const signInStaff = (username: string, password: string) => send('POST', `${api}/admin/sessions`, { username, password });
+
+  it('lets only the administrator create accounts, and limits each to its department', async () => {
+    const account = { username: 'meera', name: 'Meera', department: 'evaluation', password: 'long-password' };
+    expect((await send('POST', `${api}/admin/staff`, account, adminToken)).status).toBe(201);
+    expect((await send('POST', `${api}/admin/staff`, account, adminToken)).status).toBe(409);
+
+    const session = (await signInStaff('meera', 'long-password')).body;
+    expect(session.permissions).toContain('sheets.manage');
+    expect(session.permissions).not.toContain('results.publish');
+    expect((await send('GET', `${api}/admin/stats`, undefined, session.token)).status).toBe(200);
+    expect((await send('GET', `${api}/admin/applications`, undefined, session.token)).status).toBe(403);
+    expect((await send('POST', `${api}/admin/staff`, { ...account, username: 'other' }, session.token)).status).toBe(403);
+
+    await send('POST', `${api}/admin/staff/meera/active`, { active: false }, adminToken);
+    expect((await signInStaff('meera', 'long-password')).status).toBe(401);
   });
 });

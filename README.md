@@ -39,7 +39,11 @@ Open **http://localhost:8000** for the web pages.
 | Sign in | Details |
 |---|---|
 | Applicant | register on the page (made-up Aadhaar number), then use the application number and your password |
-| Exam staff | `admin` / `admin-demo-password` |
+| Administrator | `admin` / `admin-demo-password` (everything, and staff accounts) |
+| Applications and Finance | `applications` / `staff-demo-password` |
+| Examination Centres | `centres` / `staff-demo-password` |
+| Evaluation | `evaluation` / `staff-demo-password` |
+| Result Publication | `publication` / `staff-demo-password` |
 
 | Service | URL |
 |---|---|

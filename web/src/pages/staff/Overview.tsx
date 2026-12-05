@@ -2,6 +2,7 @@ import { CheckCircleOutlined, ClockCircleOutlined, GiftOutlined, TeamOutlined } 
 import { BarsChart, DonutChart, type Slice } from '../../components/charts';
 import { Alert, Col, DataTable, PageHeader, Row, SectionCard, Spin, StatCards, StatusTag, Tag } from '../../components/ui';
 import { useLoad } from '../../lib/hooks';
+import { can } from '../../lib/session';
 import { staff } from './data';
 
 interface Stats {
@@ -15,8 +16,8 @@ export function Overview() {
     async () => {
       const [stats, runs, exams] = await Promise.all([
         staff<Stats>('/application/admin/stats'),
-        staff<any[]>('/examops/admin/allocation/runs'),
-        staff<any[]>('/evaluation/admin/exams'),
+        can('seats.manage') ? staff<any[]>('/examops/admin/allocation/runs') : undefined,
+        can('marks.view') ? staff<any[]>('/evaluation/admin/exams') : undefined,
       ]);
       return { stats, runs, exams };
     },
@@ -55,6 +56,7 @@ export function Overview() {
           </SectionCard>
         </Col>
       </Row>
+      {runs && (
       <SectionCard title="Recent allocation runs">
         <DataTable
           rowKey="id"
@@ -69,6 +71,8 @@ export function Overview() {
           ]}
         />
       </SectionCard>
+      )}
+      {exams && (
       <SectionCard title="Exams in scanning">
         <DataTable
           rowKey="id"
@@ -82,6 +86,7 @@ export function Overview() {
           ]}
         />
       </SectionCard>
+      )}
     </div>
   );
 }

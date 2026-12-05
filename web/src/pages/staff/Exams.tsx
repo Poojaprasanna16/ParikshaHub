@@ -19,6 +19,7 @@ import {
   Switch,
 } from '../../components/ui';
 import { useAction, useLoad } from '../../lib/hooks';
+import { can } from '../../lib/session';
 import { randomKey, reviseKey, staff, type Key } from './data';
 
 const BLOCKERS: Record<string, string> = {
@@ -53,7 +54,7 @@ export function Exams() {
     async () => {
       const [summary, review, marks] = await Promise.all([
         staff(`/evaluation/admin/exams/${examId}/summary`),
-        staff(`/evaluation/admin/exams/${examId}/review`),
+        can('sheets.manage') ? staff(`/evaluation/admin/exams/${examId}/review`) : { sheets: [], problemImages: [] },
         staff<any[]>(`/evaluation/admin/exams/${examId}/marks`),
       ]);
       return { summary, review, marks };
@@ -62,6 +63,7 @@ export function Exams() {
     3000,
   );
   const s = state.data?.summary;
+  const sheetWork = can('sheets.manage');
   const published = Boolean(s?.publishAt);
   const waiting = s ? Object.entries(s.blockers as Record<string, number>).filter(([, n]) => n > 0) : [];
   const step = !s?.sheets ? 0 : !s.keyVersion ? 1 : s.keyKind !== 'final' ? 2 : !published ? 3 : 4;
@@ -103,7 +105,7 @@ export function Exams() {
     <div className="stack">
       <PageHeader
         title="Scanning and marks"
-        subtitle="Upload sheets, publish keys, resolve problems, publish marks."
+        subtitle={sheetWork ? 'Upload sheets, publish keys and resolve problems.' : 'Check the marks, then publish them.'}
         extra={
           <Flex gap={8} wrap>
             <Select
@@ -114,7 +116,7 @@ export function Exams() {
               options={options.map((id) => ({ value: id, label: id === 'live' ? 'live (real applicants)' : id }))}
             />
             {/* A published exam is closed, so a new practice run needs a new one. */}
-            <Button onClick={() => setExamId(`demo-${Date.now().toString(36)}`)}>New demo exam</Button>
+            {sheetWork && <Button onClick={() => setExamId(`demo-${Date.now().toString(36)}`)}>New demo exam</Button>}
           </Flex>
         }
       />
@@ -124,6 +126,8 @@ export function Exams() {
 
       <SectionCard title="Actions">
         <Flex gap={12} wrap align="center">
+          {sheetWork && (
+            <>
           <span className="muted">Generated sheets</span>
           <InputNumber min={0} max={5000} value={count} onChange={(n) => setCount(n ?? 0)} />
           <Switch checked={faulty} onChange={setFaulty} checkedChildren="with faults" unCheckedChildren="clean" />
@@ -136,6 +140,9 @@ export function Exams() {
           <Button icon={<KeyOutlined />} disabled={published || !s?.keyVersion} loading={busy} onClick={() => publishKey('final')}>
             Revised final key
           </Button>
+            </>
+          )}
+          {can('results.publish') && (
           <Popconfirm
             title="Publish marks now?"
             description="Candidates can see them immediately. No further key can be published."
@@ -145,6 +152,7 @@ export function Exams() {
               Publish marks
             </Button>
           </Popconfirm>
+          )}
         </Flex>
       </SectionCard>
 
@@ -164,6 +172,7 @@ export function Exams() {
         />
       )}
 
+      {sheetWork && (
       <SectionCard title="Needs a person">
         <DataTable
           rowKey="key"
@@ -206,6 +215,7 @@ export function Exams() {
           ]}
         />
       </SectionCard>
+      )}
 
       <SectionCard title="Spread of normalised marks">
         <BarsChart data={histogram(state.data?.marks ?? [])} x="band" series={[{ key: 'value', label: 'Candidates' }]} />

@@ -1,8 +1,10 @@
 import { connectBus, log, requireEnv, startRelay, topology, type Bus } from '@ph/shared';
 import { createApi } from './api';
 import { setup } from './setup';
+import { seedDemoStaff } from './staff';
 
 const deps = await setup();
+if (process.env.STAFF_DEMO_PASSWORD) await seedDemoStaff(deps.db, process.env.STAFF_DEMO_PASSWORD);
 const server = createApi({
   ...deps,
   tokenSecret: requireEnv('TOKEN_SECRET'),

@@ -1,9 +1,10 @@
 import express from 'express';
 import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { checkPassword, handleErrors, hashPassword, HttpError, issueToken, outbox, requireRole, sign, traceRequests, verifySignature, withTrace } from '@ph/shared';
+import { checkPassword, handleErrors, hashPassword, HttpError, issueToken, outbox, requirePermission, requireRole, sign, traceRequests, verifySignature, withTrace } from '@ph/shared';
 import { announceConfirmed, applicationNo, applyResult, payExamFee, type Deps } from './payments';
 import { applicants, paymentOrders, refunds } from './schema';
+import { staffRoutes } from './staff';
 
 export interface ApiOptions extends Deps {
   tokenSecret: string;
@@ -118,11 +119,7 @@ export function createApi(options: ApiOptions) {
     res.json({ token: issueToken(tokenSecret, { role: 'applicant', subject: row.id }) });
   });
 
-  app.post('/admin/sessions', (req, res) => {
-    const { username, password } = z.object({ username: z.string(), password: z.string() }).parse(req.body);
-    if (username !== 'admin' || password !== options.adminPassword) throw new HttpError(401, 'wrong username or password');
-    res.json({ token: issueToken(tokenSecret, { role: 'admin', subject: username }) });
-  });
+  app.use(staffRoutes(options));
 
   // There is deliberately no applicant route taking an ID: it comes from the token.
   app.get('/applications/me', async (req, res) => {
@@ -156,7 +153,7 @@ export function createApi(options: ApiOptions) {
   });
 
   app.get('/admin/stats', async (req, res) => {
-    requireRole(tokenSecret, req, 'admin');
+    requirePermission(tokenSecret, req, 'stats.view');
     const group = async (column: string) =>
       (await db.execute(sql`select ${sql.identifier(column)} as name, count(*)::int as value from applicants
                           where ${sql.identifier(column)} is not null group by 1 order by 1`)).rows;
@@ -168,7 +165,7 @@ export function createApi(options: ApiOptions) {
 
   // A list for staff: no identity number, phone or password hash.
   app.get('/admin/applications', async (req, res) => {
-    requireRole(tokenSecret, req, 'admin');
+    requirePermission(tokenSecret, req, 'applications.view');
     const { page, size, search } = z
       .object({
         page: z.coerce.number().int().min(1).default(1),
@@ -189,7 +186,7 @@ export function createApi(options: ApiOptions) {
   });
 
   app.get('/admin/applications/:applicationNo', async (req, res) => {
-    requireRole(tokenSecret, req, 'admin');
+    requirePermission(tokenSecret, req, 'applications.view');
     const seq = Number(/^SSRB(\d+)$/.exec(req.params.applicationNo)?.[1]);
     if (!Number.isSafeInteger(seq)) throw new HttpError(404, 'no such application');
     const [row] = await db.select().from(applicants).where(eq(applicants.seq, seq));

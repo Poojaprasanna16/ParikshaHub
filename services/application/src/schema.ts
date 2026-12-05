@@ -48,3 +48,12 @@ export const refunds = pgTable('refunds', {
   status: text('status', { enum: ['requested', 'done'] }).notNull().default('requested'),
   nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }).notNull().defaultNow(),
 });
+
+/** Board employees. The super administrator is not here: it comes from settings. */
+export const staffUsers = pgTable('staff_users', {
+  username: text('username').primaryKey(),
+  name: text('name').notNull(),
+  department: text('department', { enum: ['applications', 'allocation', 'evaluation', 'publication'] }).notNull(),
+  passwordHash: text('password_hash').notNull(),
+  active: boolean('active').notNull().default(true),
+});
