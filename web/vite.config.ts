@@ -13,6 +13,8 @@ export default defineConfig({
     proxy: {
       '/api/application': to('http://localhost:8080', '/api/application'),
       '/api/examops': to('http://localhost:8082', '/api/examops'),
+      '/api/evaluation': to('http://localhost:8083', '/api/evaluation'),
+      '/api/hub': to('http://localhost:4002', '/api/hub'),
     },
   },
 });

@@ -10,9 +10,9 @@ Exam platform for the (fictional) Saptagiri State Recruitment Board.
 | Applications and exam fee, gateway simulator | built (scenario 1) |
 | Seat allocation for 9 lakh applicants | built (scenario 2) |
 | Admit cards with photo and QR check | built (scenario 4; scenario 5 has a test only) |
-| Sheet upload and reading, answer keys, scoring, normalisation | built (scenarios 7, 10, 11); no web pages yet |
+| Sheet upload and reading, answer keys, scoring, normalisation | built (scenarios 7, 10, 11) |
 | Result publication with ranks, notifications, departments, objections | not built yet |
-| Web pages for applicants and exam staff | basic, grows with each part |
+| Web pages for applicants and exam staff | built for everything above |
 | Public deployment | not built yet |
 
 ## Run
@@ -50,6 +50,18 @@ Open **http://localhost:8000** for the web pages.
 | Scanning hub simulator | http://localhost:4002 |
 | RabbitMQ console (`pariksha` / `pariksha`) | http://localhost:15672 |
 
+### A walk through the pages
+
+1. **New application**, then **Pay ₹500**.
+2. Staff, **Seats and admit cards**: choose real applications, **Run allocation**,
+   **Make official**. People who apply after this get no seat yet.
+3. Applicant, **Admit card**: upload a photo, download the PDF.
+4. Staff, **Scanning and marks**, exam `live`: **Scan sheets**, **Provisional key**,
+   resolve what needs a person, **Revised final key**, **Publish marks**.
+5. Applicant, **My marks**.
+
+For practice without touching real applications use **New demo exam**.
+
 All passwords and secrets in `docker-compose.yml` are dummy values for local use.
 
 ## Payment design
@@ -76,7 +88,7 @@ not say who is eligible.
 | `services/evaluation` | uploads, sheet reading, keys, scoring, normalisation |
 | `simulators/hub` | scanning hub that generates and uploads sheets |
 | `simulators/gateway` | payment gateway with failure switches |
-| `web` | React pages |
+| `web` | React pages: `theme/theme.css`, `components/ui` (Ant Design), `components/charts` (Recharts), `pages` |
 
 `--no-deps` stops `compose run` from resetting scaled workers back to one copy.
 | `scenarios` | scenario runner and invariant checks |
