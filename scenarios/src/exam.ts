@@ -73,7 +73,7 @@ export function exam(ctx: Context, examId: string) {
     summary,
     until,
     upload: async (options: Record<string, unknown>) => {
-      const res = await ctx.send('POST', `${ctx.hubSim}/_sim/upload`, { examId, ...options });
+      const res = await ctx.send('POST', `${ctx.hubSim}/_sim/upload`, { examId, ...options }, ctx.adminToken);
       if (res.status !== 200) throw new Error(`hub failed: ${res.status} ${JSON.stringify(res.body)}`);
       return res.body;
     },

@@ -1,5 +1,5 @@
 import express from 'express';
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { handleErrors, HttpError, OPTIONS, QUESTIONS, requireRole, traceRequests } from '@ph/shared';
 import { blockers, dismissImage, publishKey, receiveImage, recordAttendance, registerBatch, reviewSheet, schedulePublication, type Deps } from './pipeline';
@@ -77,6 +77,8 @@ export function createApi(options: ApiOptions) {
           left join normalised_scores ns on ns.exam_id = n.exam_id and ns.version = n.version
                and ns.application_no = sc.application_no
          where sc.exam_id = ${examId} and sc.application_no = ${applicationNo}
+           -- A candidate sees nothing beyond the published version.
+           ${upTo === undefined ? sql`` : sql`and n.version is not null`}
          order by sc.key_version, n.version`)
     ).rows;
     const shift = String(sheet.shift) as keyof ShiftKeys;
@@ -98,6 +100,15 @@ export function createApi(options: ApiOptions) {
     res.status(201).json({ version: await publishKey(options, id.parse(req.params.examId), kind, shifts as ShiftKeys) });
   });
 
+  app.get('/admin/exams', async (_req, res) => {
+    const rows = await db.execute(sql`
+      select e.id, e.publish_at as "publishAt",
+             (select count(*) from sheets s where s.exam_id = e.id)::int as sheets,
+             (select coalesce(max(version), 0) from answer_keys k where k.exam_id = e.id)::int as "keyVersion"
+        from exams e order by (e.id = 'live') desc, e.id desc limit 30`);
+    res.json(rows.rows);
+  });
+
   app.get('/admin/exams/:examId/summary', async (req, res) => {
     const examId = id.parse(req.params.examId);
     const counts = (
@@ -110,10 +121,29 @@ export function createApi(options: ApiOptions) {
                (select coalesce(max(version), 0) from normalisations where exam_id = ${examId})::int as "normalisationVersion",
                (select coalesce(max(key_version), 0) from normalisations where exam_id = ${examId})::int as "normalisedKeyVersion"`)
     ).rows[0];
-    res.json({ ...counts, blockers: await blockers(db, examId), crashes: await options.faultCount() });
+    const [exam] = await db.select().from(exams).where(eq(exams.id, examId));
+    const [key] = await db.select().from(answerKeys).where(eq(answerKeys.examId, examId)).orderBy(desc(answerKeys.version)).limit(1);
+    res.json({
+      ...counts,
+      keyKind: key?.kind ?? null,
+      publishAt: exam?.publishAt ?? null,
+      blockers: await blockers(db, examId),
+      crashes: await options.faultCount(),
+    });
   });
 
   /** Every current mark with what produced it. */
+  app.get('/admin/exams/:examId/key', async (req, res) => {
+    const [key] = await db
+      .select()
+      .from(answerKeys)
+      .where(eq(answerKeys.examId, id.parse(req.params.examId)))
+      .orderBy(desc(answerKeys.version))
+      .limit(1);
+    if (!key) throw new HttpError(404, 'no answer key yet');
+    res.json({ version: key.version, kind: key.kind, shifts: key.shifts });
+  });
+
   app.get('/admin/exams/:examId/marks', async (req, res) => {
     const examId = id.parse(req.params.examId);
     const rows = await db.execute(sql`

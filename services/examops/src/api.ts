@@ -42,6 +42,40 @@ export function createApi(deps: CardDeps) {
 
   const runId = (value: unknown) => z.uuid().parse(value);
 
+  app.get('/admin/allocation/runs', async (_req, res) => {
+    const rows = await db.execute(sql`
+      with recent as (select * from allocation_runs order by requested_at desc limit 20),
+           sizes as (select cohort, count(*)::int as n from candidates
+                      where cohort in (select cohort from recent) group by cohort)
+      select r.id, r.cohort, r.status, r.committed, r.error, r.requested_at as "requestedAt",
+             coalesce(s.n, 0) as candidates
+        from recent r left join sizes s using (cohort) order by r.requested_at desc`);
+    res.json(rows.rows);
+  });
+
+  app.get('/admin/allocation/runs/:id/districts', async (req, res) => {
+    const rows = await db.execute(sql`
+      select c.district, sum(c.seats * 3)::int as capacity,
+             coalesce(sum(a.n), 0)::int as assigned
+        from centres c
+        left join (select centre_id, count(*) as n from assignments where run_id = ${runId(req.params.id)} group by 1) a
+          on a.centre_id = c.id
+       group by 1 order by 1`);
+    res.json(rows.rows);
+  });
+
+  /** Who sits in which shift under the official seating. Used by the scanning demo. */
+  app.get('/admin/allocation/roster', async (req, res) => {
+    const cohort = z.string().default('live').parse(req.query.cohort);
+    const rows = await db.execute(sql`
+      select c.application_no as "applicationNo", a.shift
+        from allocation_runs r
+        join assignments a on a.run_id = r.id
+        join candidates c on c.cohort = r.cohort and c.applicant_id = a.applicant_id
+       where r.cohort = ${cohort} and r.committed order by 1 limit 2000`);
+    res.json(rows.rows);
+  });
+
   app.get('/admin/allocation/runs/:id', async (req, res) => {
     const [run] = await db.select().from(allocationRuns).where(eq(allocationRuns.id, runId(req.params.id)));
     if (!run) throw new HttpError(404, 'no such run');

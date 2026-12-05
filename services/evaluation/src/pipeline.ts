@@ -118,7 +118,10 @@ export async function publishKey({ db, clock }: Deps, examId: string, kind: 'pro
   return db.transaction(async (tx) => {
     await tx.insert(exams).values({ id: examId }).onConflictDoNothing();
     // The exam row lock gives each key its own version number.
-    await tx.select().from(exams).where(eq(exams.id, examId)).for('update');
+    const [exam] = await tx.select().from(exams).where(eq(exams.id, examId)).for('update');
+    // A correction after publication must be a numbered revision with a reason,
+    // which is not built yet. Refusing is better than changing marks silently.
+    if (exam?.publishAt) throw new HttpError(409, 'results are already published for this exam');
     const version = ((await latestKey(tx, examId))?.version ?? 0) + 1;
     await tx.insert(answerKeys).values({ examId, version, kind, shifts });
 
