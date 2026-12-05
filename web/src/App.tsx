@@ -5,6 +5,7 @@ import { Landing } from './pages/Landing';
 import { StaffLogin } from './pages/StaffLogin';
 import { Verify } from './pages/Verify';
 import { AdmitCard } from './pages/applicant/AdmitCard';
+import { Apply } from './pages/applicant/Apply';
 import { Dashboard } from './pages/applicant/Dashboard';
 import { Result } from './pages/applicant/Result';
 import { Allocation } from './pages/staff/Allocation';
@@ -29,6 +30,7 @@ export function App() {
             <Route path="/staff/login" element={<StaffLogin />} />
             <Route path="/me" element={<ApplicantShell />}>
               <Route index element={<Dashboard />} />
+              <Route path="apply" element={<Apply />} />
               <Route path="admit-card" element={<AdmitCard />} />
               <Route path="result" element={<Result />} />
             </Route>

@@ -1,5 +1,5 @@
 import { CreditCardOutlined, EnvironmentOutlined, IdcardOutlined, NumberOutlined } from '@ant-design/icons';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Alert, Button, Col, Descriptions, PageHeader, Row, SectionCard, Spin, StatCards, StatusTag, Steps } from '../../components/ui';
 import { request } from '../../lib/api';
 import { useAction, useLoad } from '../../lib/hooks';
@@ -15,12 +15,14 @@ export function Dashboard() {
     4000,
   );
   const { busy, act } = useAction();
+  const navigate = useNavigate();
 
   if (!data) return error ? <Alert type="error" title={error} /> : <Spin />;
   const { me, card, marks } = data;
-  const confirmed = me.feeStatus !== 'unpaid';
+  const applied = me.feeStatus !== 'not_applied';
+  const confirmed = me.feeStatus === 'paid' || me.feeStatus === 'waived';
   const seated = Boolean(card.centre);
-  const done = [true, confirmed, seated, card.state === 'ready', marks.published];
+  const done = [true, applied, confirmed, seated, card.state === 'ready', marks.published];
   const current = done.indexOf(false) === -1 ? done.length : done.indexOf(false);
 
   const pay = () =>
@@ -46,11 +48,25 @@ export function Dashboard() {
         <Steps
           current={current}
           responsive
-          items={['Applied', 'Fee settled', 'Seat allotted', 'Admit card', 'Marks'].map((title) => ({ title }))}
+          items={['Registered', 'Applied', 'Fee settled', 'Seat allotted', 'Admit card', 'Marks'].map((title) => ({ title }))}
         />
       </SectionCard>
 
-      {!confirmed && (
+      {!applied && (
+        <SectionCard title="Open examinations">
+          <div className="exam">
+            <div>
+              <h3>Saptagiri State Recruitment Examination</h3>
+              <p className="muted">Written exam, 150 questions. Fee ₹500, free for SC, ST and PWD.</p>
+            </div>
+            <Button type="primary" size="large" onClick={() => navigate('/me/apply')}>
+              Apply now
+            </Button>
+          </div>
+        </SectionCard>
+      )}
+
+      {me.feeStatus === 'unpaid' && (
         <Alert
           type="warning"
           showIcon
@@ -69,18 +85,22 @@ export function Dashboard() {
 
       <Row gutter={[16, 16]}>
         <Col span={24}>
-          <SectionCard title="Application details">
+          <SectionCard title={applied ? 'Application details' : 'Your details'}>
             <Descriptions
               column={{ xs: 1, md: 2 }}
               items={[
                 { label: 'Name', children: me.name },
                 { label: 'Date of birth', children: me.dateOfBirth },
                 { label: 'Phone', children: me.phone },
-                { label: 'Category', children: me.category },
-                { label: 'District choices', children: me.districtPreferences.join(', ') },
-                { label: 'Applied on', children: new Date(me.appliedAt).toLocaleString() },
-                { label: 'Ground floor', children: me.needsGroundFloor ? 'Yes' : 'No' },
-                { label: 'Scribe', children: me.needsScribe ? 'Yes' : 'No' },
+                ...(applied
+                  ? [
+                      { label: 'Category', children: me.category },
+                      { label: 'District choices', children: me.districtPreferences!.join(', ') },
+                      { label: 'Applied on', children: new Date(me.appliedAt!).toLocaleString() },
+                      { label: 'Ground floor', children: me.needsGroundFloor ? 'Yes' : 'No' },
+                      { label: 'Scribe', children: me.needsScribe ? 'Yes' : 'No' },
+                    ]
+                  : []),
               ].map((item, key) => ({ key, ...item }))}
             />
           </SectionCard>

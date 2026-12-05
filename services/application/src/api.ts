@@ -1,7 +1,7 @@
 import express from 'express';
 import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { checkPassword, handleErrors, hashPassword, HttpError, issueToken, outbox, requireRole, traceRequests, verifySignature, withTrace } from '@ph/shared';
+import { checkPassword, handleErrors, hashPassword, HttpError, issueToken, outbox, requireRole, sign, traceRequests, verifySignature, withTrace } from '@ph/shared';
 import { announceConfirmed, applicationNo, applyResult, payExamFee, type Deps } from './payments';
 import { applicants, paymentOrders, refunds } from './schema';
 
@@ -9,17 +9,26 @@ export interface ApiOptions extends Deps {
   tokenSecret: string;
   callbackSecret: string;
   adminPassword: string;
+  /** Keys the hash of Aadhaar numbers. */
+  identitySecret: string;
 }
 
 // Assumption (the brief does not say who is eligible): these categories pay nothing.
 const WAIVED_CATEGORIES = ['SC', 'ST', 'PWD'];
 
-const newApplication = z.object({
-  identityNumber: z.string().min(6).max(20),
-  name: z.string().min(1).max(100),
-  dateOfBirth: z.iso.date(),
+// Assumption: candidates must be 18 or older. The brief gives no age rule.
+const MINIMUM_AGE = 18;
+
+const registration = z.object({
+  // Format only. The number is not checked with any authority.
+  aadhaarNumber: z.string().regex(/^[2-9]\d{11}$/, 'must be 12 digits and not start with 0 or 1'),
+  name: z.string().trim().regex(/^\p{L}[\p{L} .'-]{1,99}$/u, 'use letters, spaces, dots, hyphens or apostrophes'),
+  dateOfBirth: z.iso.date().refine((d) => d >= '1900-01-01', 'is too far in the past'),
   password: z.string().min(8).max(100),
-  phone: z.string().regex(/^\d{10}$/),
+  phone: z.string().regex(/^[6-9]\d{9}$/, 'must be 10 digits starting with 6, 7, 8 or 9'),
+});
+
+const examChoices = z.object({
   category: z.enum(['GEN', 'OBC', 'SC', 'ST', 'PWD']),
   districtPreferences: z
     .array(z.number().int().min(1).max(30))
@@ -37,7 +46,7 @@ const callback = z.object({
 });
 
 export function createApi(options: ApiOptions) {
-  const { db, clock, tokenSecret, callbackSecret } = options;
+  const { db, clock, tokenSecret, callbackSecret, identitySecret } = options;
   const app = express();
   app.use(traceRequests);
   // The raw bytes are kept because the callback signature covers them.
@@ -48,29 +57,54 @@ export function createApi(options: ApiOptions) {
     res.json({ ok: true });
   });
 
-  app.post('/applications', async (req, res) => {
-    const { password, ...input } = newApplication.parse(req.body);
-    const passwordHash = await hashPassword(password);
+  /** Step 1: create an account. */
+  app.post('/registrations', async (req, res) => {
+    const { password, aadhaarNumber, ...person } = registration.parse(req.body);
     const now = await clock.now();
-    const waived = WAIVED_CATEGORIES.includes(input.category);
+    const latestBirth = new Date(now);
+    latestBirth.setUTCFullYear(latestBirth.getUTCFullYear() - MINIMUM_AGE);
+    if (person.dateOfBirth > latestBirth.toISOString().slice(0, 10)) {
+      throw new HttpError(422, `you must be at least ${MINIMUM_AGE} years old`);
+    }
 
-    const created = await db.transaction(async (tx) => {
+    const [created] = await db
+      .insert(applicants)
+      .values({
+        ...person,
+        identityNumber: sign(identitySecret, aadhaarNumber),
+        passwordHash: await hashPassword(password),
+        feeStatus: 'not_applied',
+      })
+      .onConflictDoNothing({ target: applicants.identityNumber })
+      .returning();
+    // Says nothing about the existing account: the caller may not be its owner.
+    if (!created) throw new HttpError(409, 'an account already exists for this Aadhaar number');
+
+    res.status(201).json({
+      applicationNo: applicationNo(created.seq),
+      token: issueToken(tokenSecret, { role: 'applicant', subject: created.id }),
+    });
+  });
+
+  /** Step 2: apply for the exam. */
+  app.post('/applications/me', async (req, res) => {
+    const { subject } = requireRole(tokenSecret, req, 'applicant');
+    const choices = examChoices.parse(req.body);
+    const now = await clock.now();
+    const waived = WAIVED_CATEGORIES.includes(choices.category);
+
+    const applied = await db.transaction(async (tx) => {
+      // The condition makes two submissions at once apply only once.
       const [row] = await tx
-        .insert(applicants)
-        .values({ ...input, passwordHash, feeStatus: waived ? 'waived' : 'unpaid', appliedAt: now })
-        .onConflictDoNothing({ target: applicants.identityNumber })
+        .update(applicants)
+        .set({ ...choices, feeStatus: waived ? 'waived' : 'unpaid', appliedAt: now })
+        .where(and(eq(applicants.id, subject), eq(applicants.feeStatus, 'not_applied')))
         .returning();
       if (row && waived) await announceConfirmed(tx, row, now);
       return row;
     });
-    // Says nothing about the existing application: the caller may not be its owner.
-    if (!created) throw new HttpError(409, 'an application already exists for this identity number');
-
-    res.status(201).json({
-      applicationNo: applicationNo(created.seq),
-      feeStatus: created.feeStatus,
-      token: issueToken(tokenSecret, { role: 'applicant', subject: created.id }),
-    });
+    if (!applied) throw new HttpError(409, 'you have already applied');
+    res.status(201).json({ applicationNo: applicationNo(applied.seq), feeStatus: applied.feeStatus });
   });
 
   app.post('/sessions', async (req, res) => {
@@ -124,10 +158,11 @@ export function createApi(options: ApiOptions) {
   app.get('/admin/stats', async (req, res) => {
     requireRole(tokenSecret, req, 'admin');
     const group = async (column: string) =>
-      (await db.execute(sql`select ${sql.identifier(column)} as name, count(*)::int as value from applicants group by 1 order by 1`)).rows;
+      (await db.execute(sql`select ${sql.identifier(column)} as name, count(*)::int as value from applicants
+                          where ${sql.identifier(column)} is not null group by 1 order by 1`)).rows;
     const daily = await db.execute(sql`
       select to_char(applied_at at time zone 'Asia/Kolkata', 'YYYY-MM-DD') as day, count(*)::int as value
-        from applicants group by 1 order by 1 desc limit 14`);
+        from applicants where applied_at is not null group by 1 order by 1 desc limit 14`);
     res.json({ byFeeStatus: await group('fee_status'), byCategory: await group('category'), daily: daily.rows.reverse() });
   });
 

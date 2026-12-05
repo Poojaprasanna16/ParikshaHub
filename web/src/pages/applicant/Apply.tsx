@@ -1,0 +1,91 @@
+import { Link, useNavigate } from 'react-router-dom';
+import { Alert, Button, Checkbox, Col, Form, PageHeader, Result, Row, SectionCard, Select, Spin } from '../../components/ui';
+import { request } from '../../lib/api';
+import { useAction, useLoad } from '../../lib/hooks';
+import { getMe } from './data';
+
+const DISTRICTS = Array.from({ length: 30 }, (_, i) => ({ value: i + 1, label: `District ${i + 1}` }));
+const ORDER = ['First choice', 'Second choice', 'Third choice'];
+
+export function Apply() {
+  const { data: me, error } = useLoad(getMe);
+  const { busy, act } = useAction();
+  const navigate = useNavigate();
+  if (!me) return error ? <Alert type="error" title={error} /> : <Spin />;
+
+  if (me.feeStatus !== 'not_applied') {
+    return (
+      <SectionCard>
+        <Result status="success" title="You have already applied" extra={<Link to="/me">Go to my dashboard</Link>} />
+      </SectionCard>
+    );
+  }
+
+  const submit = ({ d1, d2, d3, ...rest }: any) =>
+    act(async () => {
+      await request('/application/applications/me', {
+        as: 'applicant',
+        body: { ...rest, districtPreferences: [d1, d2, d3] },
+      });
+      navigate('/me');
+    }, 'Application submitted');
+
+  return (
+    <div className="stack">
+      <PageHeader title="Apply for the exam" subtitle="Saptagiri State Recruitment Examination. Check carefully: this cannot be edited later." />
+      <SectionCard title="Exam choices">
+        <Form layout="vertical" onFinish={submit} initialValues={{ needsGroundFloor: false, needsScribe: false }}>
+          <Row gutter={12}>
+            <Col xs={24} md={12}>
+              <Form.Item name="category" label="Category" extra="SC, ST and PWD pay no fee" rules={[{ required: true, message: 'Choose your category' }]}>
+                <Select placeholder="Choose" options={['GEN', 'OBC', 'SC', 'ST', 'PWD'].map((value) => ({ value }))} />
+              </Form.Item>
+            </Col>
+          </Row>
+          <Row gutter={12}>
+            {ORDER.map((label, i) => (
+              <Col xs={24} sm={8} key={label}>
+                <Form.Item
+                  name={`d${i + 1}`}
+                  label={label}
+                  dependencies={['d1', 'd2', 'd3']}
+                  rules={[
+                    { required: true, message: 'Choose a district' },
+                    ({ getFieldValue }) => ({
+                      validator: (_, value) =>
+                        value && [1, 2, 3].some((n) => n !== i + 1 && getFieldValue(`d${n}`) === value)
+                          ? Promise.reject(new Error('Choose three different districts'))
+                          : Promise.resolve(),
+                    }),
+                  ]}
+                >
+                  <Select placeholder="District" showSearch optionFilterProp="label" options={DISTRICTS} />
+                </Form.Item>
+              </Col>
+            ))}
+          </Row>
+
+          <p>
+            <strong>Disability support</strong> <span className="muted">(optional; tick any that apply, or neither)</span>
+          </p>
+          <div className="need">
+            <Form.Item name="needsGroundFloor" valuePropName="checked" noStyle>
+              <Checkbox>I need a ground-floor seat</Checkbox>
+            </Form.Item>
+            <small>For people who cannot easily climb stairs.</small>
+          </div>
+          <div className="need">
+            <Form.Item name="needsScribe" valuePropName="checked" noStyle>
+              <Checkbox>I need a scribe</Checkbox>
+            </Form.Item>
+            <small>A scribe is a helper who writes the answers you tell them, if you cannot write or see the paper.</small>
+          </div>
+
+          <Button type="primary" size="large" htmlType="submit" loading={busy}>
+            Submit application
+          </Button>
+        </Form>
+      </SectionCard>
+    </div>
+  );
+}

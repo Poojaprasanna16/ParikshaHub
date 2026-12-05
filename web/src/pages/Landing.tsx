@@ -1,18 +1,17 @@
-import { BarChartOutlined, CreditCardOutlined, EnvironmentOutlined, FormOutlined, IdcardOutlined } from '@ant-design/icons';
-import { Link, Navigate, useNavigate } from 'react-router-dom';
-import { Brand } from '../components/layout/Brand';
-import { AntApp, Button, Checkbox, Col, Form, Input, InputNumber, Row, SectionCard, Select, Tabs } from '../components/ui';
+import {
+  BarChartOutlined,
+  CreditCardOutlined,
+  FormOutlined,
+  IdcardOutlined,
+  SafetyCertificateOutlined,
+  UserAddOutlined,
+} from '@ant-design/icons';
+import { Navigate, useNavigate } from 'react-router-dom';
+import { Hero } from '../components/layout/Hero';
+import { AntApp, Button, Col, Form, Input, Row, SectionCard, Tabs } from '../components/ui';
 import { request } from '../lib/api';
 import { useAction } from '../lib/hooks';
 import { signIn, token } from '../lib/session';
-
-const STEPS = [
-  [<FormOutlined />, 'Apply with three district choices'],
-  [<CreditCardOutlined />, 'Pay the fee once, never twice'],
-  [<EnvironmentOutlined />, 'Get a centre, shift and seat'],
-  [<IdcardOutlined />, 'Download your admit card'],
-  [<BarChartOutlined />, 'See your marks and why they changed'],
-] as const;
 
 export function Landing() {
   const navigate = useNavigate();
@@ -24,31 +23,29 @@ export function Landing() {
 
   return (
     <div className="landing">
-      <div className="landing__hero">
-        <Brand light />
-        <div>
-          <h1>Saptagiri State Recruitment Examination</h1>
-          <p>From application to marks, in one place. This is a demonstration for a fictional board: do not enter real personal data.</p>
-        </div>
-        <ul className="landing__steps">
-          {STEPS.map(([icon, text]) => (
-            <li key={text}>
-              {icon}
-              {text}
-            </li>
-          ))}
-        </ul>
-      </div>
+      <Hero
+        title="Saptagiri State Recruitment Examination"
+        text="From registration to marks, in one place. This is a demonstration for a fictional board: do not enter real personal data."
+        points={[
+          [<UserAddOutlined />, 'Register once with your details'],
+          [<FormOutlined />, 'Apply for the exam with three district choices'],
+          [<CreditCardOutlined />, 'Pay the fee once, never twice'],
+          [<IdcardOutlined />, 'Download your admit card'],
+          [<BarChartOutlined />, 'See your marks and why they changed'],
+        ]}
+      />
       <div className="landing__form">
         <SectionCard>
           <Tabs
             items={[
               { key: 'in', label: 'Sign in', children: <SignIn done={enter} /> },
-              { key: 'up', label: 'New application', children: <Apply done={enter} /> },
+              { key: 'up', label: 'New user? Register', children: <Register done={enter} /> },
             ]}
           />
         </SectionCard>
-        <Link to="/staff/login">Exam staff sign in</Link>
+        <Button size="large" icon={<SafetyCertificateOutlined />} onClick={() => navigate('/staff/login')}>
+          Exam staff sign in
+        </Button>
       </div>
     </div>
   );
@@ -57,11 +54,11 @@ export function Landing() {
 function SignIn({ done }: { done: (token: string) => void }) {
   const { busy, act } = useAction();
   return (
-    <Form layout="vertical" onFinish={(body) => act(async () => done((await request('/application/sessions', { body })).token))}>
-      <Form.Item name="applicationNo" label="Application number" rules={[{ required: true }]}>
+    <Form name="signin" layout="vertical" onFinish={(body) => act(async () => done((await request('/application/sessions', { body })).token))}>
+      <Form.Item name="applicationNo" label="Application number" rules={[{ required: true, message: 'Enter your application number' }]}>
         <Input size="large" placeholder="SSRB0000001" />
       </Form.Item>
-      <Form.Item name="password" label="Password" rules={[{ required: true }]}>
+      <Form.Item name="password" label="Password" rules={[{ required: true, message: 'Enter your password' }]}>
         <Input.Password size="large" />
       </Form.Item>
       <Button type="primary" size="large" htmlType="submit" loading={busy} block>
@@ -71,88 +68,105 @@ function SignIn({ done }: { done: (token: string) => void }) {
   );
 }
 
-function Apply({ done }: { done: (token: string) => void }) {
+/** Latest date of birth that makes someone 18 today. The server checks again. */
+function adultBefore() {
+  const date = new Date();
+  date.setFullYear(date.getFullYear() - 18);
+  return date.toISOString().slice(0, 10);
+}
+
+function Register({ done }: { done: (token: string) => void }) {
   const { busy, act } = useAction();
   const { modal } = AntApp.useApp();
+  const latest = adultBefore();
 
-  const submit = ({ d1, d2, d3, ...fields }: any) =>
+  const submit = ({ confirmPassword, ...body }: Record<string, string>) =>
     act(async () => {
-      const created = await request('/application/applications', {
-        body: { ...fields, districtPreferences: [d1, d2, d3] },
-      });
+      const created = await request('/application/registrations', { body });
       modal.success({
-        title: 'Application received',
-        content: `Your application number is ${created.applicationNo}. Note it down: you need it to sign in again.`,
+        title: 'Registration complete',
+        content: `Your application number is ${created.applicationNo}. Note it down: you need it to sign in again. Next, apply for the exam.`,
         onOk: () => done(created.token),
       });
     });
 
   return (
-    <Form
-      layout="vertical"
-      onFinish={submit}
-      initialValues={{ category: 'GEN', d1: 1, d2: 2, d3: 3, needsGroundFloor: false, needsScribe: false }}
-    >
+    <Form name="register" layout="vertical" onFinish={submit}>
+      <Form.Item
+        name="name"
+        label="Full name"
+        rules={[
+          { required: true, message: 'Enter your name' },
+          { pattern: /^\p{L}[\p{L} .'-]{1,99}$/u, message: 'Use letters only (spaces, dots and hyphens allowed)' },
+        ]}
+      >
+        <Input />
+      </Form.Item>
+      <Form.Item
+        name="aadhaarNumber"
+        label="Aadhaar card number"
+        extra="Demo site: enter a made-up 12-digit number, never your real one."
+        normalize={(v: string) => v.replace(/\D/g, '')}
+        rules={[
+          { required: true, message: 'Enter the Aadhaar number' },
+          { pattern: /^[2-9]\d{11}$/, message: '12 digits, not starting with 0 or 1' },
+        ]}
+      >
+        <Input inputMode="numeric" maxLength={12} placeholder="234567890123" />
+      </Form.Item>
       <Row gutter={12}>
         <Col xs={24} sm={12}>
-          <Form.Item name="name" label="Full name" rules={[{ required: true }]}>
-            <Input />
+          <Form.Item
+            name="dateOfBirth"
+            label="Date of birth"
+            rules={[
+              { required: true, message: 'Enter your date of birth' },
+              {
+                validator: (_, v: string) =>
+                  !v || v <= latest ? Promise.resolve() : Promise.reject(new Error('You must be at least 18')),
+              },
+            ]}
+          >
+            <Input type="date" max={latest} />
           </Form.Item>
         </Col>
         <Col xs={24} sm={12}>
-          <Form.Item name="identityNumber" label="Identity number (made up)" rules={[{ required: true, min: 6, max: 20 }]}>
-            <Input />
+          <Form.Item
+            name="phone"
+            label="Mobile number"
+            normalize={(v: string) => v.replace(/\D/g, '')}
+            rules={[
+              { required: true, message: 'Enter your mobile number' },
+              { pattern: /^[6-9]\d{9}$/, message: '10 digits starting with 6 to 9' },
+            ]}
+          >
+            <Input inputMode="numeric" maxLength={10} />
           </Form.Item>
         </Col>
         <Col xs={24} sm={12}>
-          <Form.Item name="dateOfBirth" label="Date of birth" rules={[{ required: true }]}>
-            <Input type="date" />
-          </Form.Item>
-        </Col>
-        <Col xs={24} sm={12}>
-          <Form.Item name="phone" label="Phone" rules={[{ required: true, pattern: /^\d{10}$/, message: 'Enter 10 digits' }]}>
-            <Input maxLength={10} />
-          </Form.Item>
-        </Col>
-        <Col xs={24} sm={12}>
-          <Form.Item name="password" label="Password" rules={[{ required: true, min: 8 }]}>
+          <Form.Item name="password" label="Password" rules={[{ required: true, min: 8, message: 'At least 8 characters' }]}>
             <Input.Password />
           </Form.Item>
         </Col>
         <Col xs={24} sm={12}>
-          <Form.Item name="category" label="Category" extra="SC, ST and PWD pay no fee">
-            <Select options={['GEN', 'OBC', 'SC', 'ST', 'PWD'].map((value) => ({ value }))} />
+          <Form.Item
+            name="confirmPassword"
+            label="Confirm password"
+            dependencies={['password']}
+            rules={[
+              { required: true, message: 'Type the password again' },
+              ({ getFieldValue }) => ({
+                validator: (_, v) =>
+                  !v || v === getFieldValue('password') ? Promise.resolve() : Promise.reject(new Error('Passwords do not match')),
+              }),
+            ]}
+          >
+            <Input.Password />
           </Form.Item>
         </Col>
-        {[1, 2, 3].map((n) => (
-          <Col span={8} key={n}>
-            <Form.Item
-              name={`d${n}`}
-              label={`District ${n}`}
-              dependencies={['d1', 'd2', 'd3']}
-              rules={[
-                { required: true },
-                ({ getFieldValue }) => ({
-                  validator: (_, value) =>
-                    [1, 2, 3].filter((m) => m !== n).some((m) => getFieldValue(`d${m}`) === value)
-                      ? Promise.reject(new Error('Choose different districts'))
-                      : Promise.resolve(),
-                }),
-              ]}
-            >
-              <InputNumber min={1} max={30} style={{ width: '100%' }} />
-            </Form.Item>
-          </Col>
-        ))}
       </Row>
-      <Form.Item name="needsGroundFloor" valuePropName="checked" noStyle>
-        <Checkbox>I need a ground-floor seat</Checkbox>
-      </Form.Item>
-      <Form.Item name="needsScribe" valuePropName="checked">
-        <Checkbox>I need a scribe</Checkbox>
-      </Form.Item>
       <Button type="primary" size="large" htmlType="submit" loading={busy} block>
-        Submit application
+        Register
       </Button>
     </Form>
   );

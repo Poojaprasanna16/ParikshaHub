@@ -44,7 +44,7 @@ beforeAll(async () => {
   // The callback URL is only known once the API is listening.
   const options = { baseUrl: sim, callbackUrl: '', timeoutMs: 200 };
   deps = { db, clock, gateway: httpGateway(options) };
-  api = await listen(createApi({ ...deps, tokenSecret, callbackSecret, adminPassword: 'test-admin' }));
+  api = await listen(createApi({ ...deps, tokenSecret, callbackSecret, adminPassword: 'test-admin', identitySecret: 'test-identity' }));
   options.callbackUrl = `${api}/payments/callback`;
 });
 
@@ -68,18 +68,28 @@ async function send(method: string, url: string, body?: unknown, token?: string)
   return { status: res.status, body: (await res.json()) as any };
 }
 
-async function apply(category = 'GEN') {
-  const res = await send('POST', `${api}/applications`, {
-    identityNumber: `ID${randomInt(1e12)}`,
-    name: 'Test Applicant',
-    dateOfBirth: '2000-01-15',
-    password: 'test-password',
-    phone: '9000000000',
-    category,
-    districtPreferences: [1, 2, 3],
-  });
+const aadhaar = () => `2${String(randomInt(1e11)).padStart(11, '0')}`;
+const person = () => ({
+  aadhaarNumber: aadhaar(),
+  name: 'Test Applicant',
+  dateOfBirth: '2000-01-15',
+  password: 'test-password',
+  phone: '9000000000',
+});
+
+async function register() {
+  const res = await send('POST', `${api}/registrations`, person());
   expect(res.status).toBe(201);
   return res.body as { applicationNo: string; token: string };
+}
+const choose = (token: string, category = 'GEN') =>
+  send('POST', `${api}/applications/me`, { category, districtPreferences: [1, 2, 3] }, token);
+
+async function apply(category = 'GEN') {
+  const account = await register();
+  const res = await choose(account.token, category);
+  expect(res.status).toBe(201);
+  return { ...account, feeStatus: res.body.feeStatus as string };
 }
 
 const adminToken = issueToken(tokenSecret, { role: 'admin', subject: 'a' });
@@ -253,5 +263,36 @@ describe('staff list', () => {
     );
     // A wildcard typed into search is treated as text.
     expect((await send('GET', `${api}/admin/applications?search=%25`, undefined, adminToken)).body.total).toBe(0);
+  });
+});
+
+describe('registration, then application', () => {
+  it('refuses bad details', async () => {
+    for (const bad of [
+      { aadhaarNumber: '123456789012' },
+      { aadhaarNumber: '23456789' },
+      { name: 'R2 D2' },
+      { phone: '1234567890' },
+      { dateOfBirth: new Date().toISOString().slice(0, 10) },
+    ]) {
+      const res = await send('POST', `${api}/registrations`, { ...person(), ...bad });
+      expect([400, 422]).toContain(res.status);
+    }
+  });
+
+  it('allows one account per Aadhaar number and does not store the number', async () => {
+    const details = person();
+    expect((await send('POST', `${api}/registrations`, details)).status).toBe(201);
+    expect((await send('POST', `${api}/registrations`, details)).status).toBe(409);
+    const stored = await db.execute(sql`select 1 from applicants a where a::text like ${'%' + details.aadhaarNumber + '%'}`);
+    expect(stored.rows).toHaveLength(0);
+  });
+
+  it('takes no fee before applying, and one application even when sent twice at once', async () => {
+    const a = await register();
+    expect((await pay(a.token)).status).toBe(409);
+    const both = await Promise.all([choose(a.token, 'SC'), choose(a.token, 'SC')]);
+    expect(both.map((r) => r.status).sort()).toEqual([201, 409]);
+    expect((await admin(a.applicationNo)).confirmationEvents).toBe(1);
   });
 });

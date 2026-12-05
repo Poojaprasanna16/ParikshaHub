@@ -15,6 +15,13 @@
       "when": 1796449876964,
       "tag": "0001_password",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796470621630,
+      "tag": "0002_register_then_apply",
+      "breakpoints": true
     }
   ]
 }

@@ -93,6 +93,8 @@ export function DataTable<T extends object>({ empty = 'Nothing to show yet', ...
   return <Table<T> size="middle" scroll={{ x: 'max-content' }} locale={{ emptyText: <Empty description={empty} /> }} {...props} />;
 }
 
+const LABELS: Record<string, string> = { not_applied: 'not applied' };
+
 const TONES: Record<string, string> = {
   paid: 'success',
   waived: 'processing',
@@ -104,4 +106,4 @@ const TONES: Record<string, string> = {
   conflict: 'warning',
 };
 
-export const StatusTag = ({ value }: { value: string }) => <Tag color={TONES[value]}>{value}</Tag>;
+export const StatusTag = ({ value }: { value: string }) => <Tag color={TONES[value]}>{LABELS[value] ?? value}</Tag>;

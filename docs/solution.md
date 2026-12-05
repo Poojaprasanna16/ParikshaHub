@@ -86,6 +86,15 @@ which should be split before result day.
 **13. No answer key after publication.** Changing published marks needs a numbered
 revision with a reason (invariant 9). That is not built, so the key is refused.
 
+**14. Register first, apply second.** An account holds the person's details; the
+exam choices are added later, once. The application time used for seat order is the
+time of applying, not of registering.
+
+**15. The Aadhaar number is never stored.** Only a keyed hash is kept, to stop a
+second account. The format is checked (12 digits, not starting 0 or 1), nothing
+more. The site asks for a made-up number, because it must hold no real personal data.
+Candidates must be 18 or older, which is an assumption.
+
 ## Known limitations
 
 - The evaluation service does not check sheets against the list of seated
@@ -107,6 +116,7 @@ revision with a reason (invariant 9). That is not built, so the key is refused.
 - Applications confirmed after a run is committed get no seat yet. Invariant 3 is
   broken for them until incremental allocation exists.
 - No application closing date.
+- Nobody verifies identity or phone number; there is no password reset.
 - Killing the allocation worker mid-run has not been tested live.
 - Payment gateway fault switches have no authentication.
 - Sign-in has no attempt limit.

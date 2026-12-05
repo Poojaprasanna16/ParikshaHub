@@ -4,19 +4,20 @@ import { bigserial, boolean, date, index, integer, pgTable, text, timestamp, uni
 export const applicants = pgTable('applicants', {
   id: uuid('id').primaryKey().defaultRandom(),
   seq: bigserial('seq', { mode: 'number' }).notNull().unique(),
-  /** One application per person. */
+  /** Keyed hash of the Aadhaar number, never the number. One account per person. */
   identityNumber: text('identity_number').notNull().unique(),
   name: text('name').notNull(),
   dateOfBirth: date('date_of_birth').notNull(),
   phone: text('phone').notNull(),
   /** Salted scrypt hash. Empty never matches. */
   passwordHash: text('password_hash').notNull().default(''),
-  category: text('category').notNull(),
-  districtPreferences: integer('district_preferences').array().notNull(),
-  needsGroundFloor: boolean('needs_ground_floor').notNull(),
-  needsScribe: boolean('needs_scribe').notNull(),
-  feeStatus: text('fee_status', { enum: ['unpaid', 'paid', 'waived'] }).notNull(),
-  appliedAt: timestamp('applied_at', { withTimezone: true }).notNull(),
+  /** The exam choices below stay empty until the person applies. */
+  category: text('category'),
+  districtPreferences: integer('district_preferences').array(),
+  needsGroundFloor: boolean('needs_ground_floor'),
+  needsScribe: boolean('needs_scribe'),
+  feeStatus: text('fee_status', { enum: ['not_applied', 'unpaid', 'paid', 'waived'] }).notNull(),
+  appliedAt: timestamp('applied_at', { withTimezone: true }),
 });
 
 export const paymentOrders = pgTable(
