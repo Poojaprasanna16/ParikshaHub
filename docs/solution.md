@@ -48,7 +48,7 @@ Cost: a crash repeats the whole run (about 25 s).
 - No application closing date.
 - Killing the allocation worker mid-run has not been tested live.
 - Simulator fault switches have no authentication.
-- No login screen or web interface.
+- Web pages cover only application, payment and allocation. Sign-in has no attempt limit.
 
 ## Use of AI
 

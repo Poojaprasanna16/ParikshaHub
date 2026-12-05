@@ -10,7 +10,8 @@ Exam platform for the (fictional) Saptagiri State Recruitment Board.
 | Applications and exam fee, gateway simulator | built (scenario 1) |
 | Seat allocation for 9 lakh applicants | built (scenario 2) |
 | Admit cards, scanning, scoring, results, notifications | not built yet |
-| Web interface, public deployment | not built yet |
+| Web pages for applicants and exam staff | basic, grows with each part |
+| Public deployment | not built yet |
 
 ## Run
 
@@ -26,6 +27,13 @@ docker compose up -d --scale payment-reconciler=3   # more copies of a worker
 docker compose kill payment-reconciler      # stop one component on its own
 docker compose --profile tools down -v      # stop and delete data
 ```
+
+Open **http://localhost:8000** for the web pages.
+
+| Sign in | Details |
+|---|---|
+| Applicant | apply on the page, then use the application number and your password |
+| Exam staff | `admin` / `admin-demo-password` |
 
 | Service | URL |
 |---|---|
@@ -58,6 +66,7 @@ not say who is eligible.
 | `services/application` | applications, fees, reconciler worker |
 | `services/examops` | centres, candidates, allocation and its worker |
 | `simulators/gateway` | payment gateway with failure switches |
+| `web` | React pages |
 | `scenarios` | scenario runner and invariant checks |
 | `infra/` | database initialisation |
 
