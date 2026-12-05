@@ -2,8 +2,12 @@
 FROM node:24-alpine
 WORKDIR /app
 
+# Manifests first, so dependency installation is cached between code changes.
 COPY package.json package-lock.json ./
 COPY packages/shared/package.json packages/shared/
+COPY services/application/package.json services/application/
+COPY simulators/gateway/package.json simulators/gateway/
+COPY scenarios/package.json scenarios/
 RUN npm ci
 
 COPY . .

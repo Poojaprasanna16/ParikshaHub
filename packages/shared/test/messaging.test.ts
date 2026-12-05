@@ -51,7 +51,7 @@ const { db, close } = createDb(DB_URL);
 let bus: Bus;
 
 beforeAll(async () => {
-  await runMigrations(db, fileURLToPath(new URL('../drizzle', import.meta.url)));
+  await runMigrations(DB_URL, fileURLToPath(new URL('../drizzle', import.meta.url)));
   await db.execute(sql`create table if not exists effects (n int not null)`);
   bus = await connectBus({ url: AMQP_URL, topology: Object.values(queues) });
 });

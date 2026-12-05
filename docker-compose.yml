@@ -1,6 +1,28 @@
 name: parikshahub
 
-# Passwords below are throwaway defaults for local development only.
+# Passwords and secrets below are throwaway defaults for local development only.
+
+x-app: &app
+  image: parikshahub-app
+  # Built once by the `application` service; never pulled from a registry.
+  pull_policy: never
+  restart: unless-stopped
+
+x-infra-ready: &infra-ready
+  postgres: { condition: service_healthy }
+  rabbitmq: { condition: service_healthy }
+  redis: { condition: service_healthy }
+
+x-application-env: &application-env
+  DATABASE_URL: postgres://application:application@postgres:5432/application
+  RABBITMQ_URL: amqp://pariksha:pariksha@rabbitmq:5672
+  REDIS_URL: redis://redis:6379
+  GATEWAY_URL: http://gateway-sim:4000
+  CALLBACK_URL: http://application:3000/payments/callback
+  CALLBACK_SECRET: ${CALLBACK_SECRET:-local-callback-secret}
+  TOKEN_SECRET: ${TOKEN_SECRET:-local-token-secret}
+  ALLOW_TIME_TRAVEL: "true"
+
 services:
   postgres:
     image: postgres:17-alpine
@@ -42,19 +64,70 @@ services:
       interval: 3s
       retries: 20
 
-  test:
+  application:
+    <<: *app
     build: .
-    image: parikshahub-app
-    profiles: ["test"]
+    pull_policy: build
+    working_dir: /app/services/application
+    command: ["node", "--import", "tsx", "src/main.ts"]
+    environment:
+      <<: *application-env
+      SERVICE_NAME: application
+    ports: ["8080:3000"]
+    depends_on: *infra-ready
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 3s
+      retries: 30
+
+  # Worker; safe to run several: docker compose up -d --scale payment-reconciler=3
+  payment-reconciler:
+    <<: *app
+    working_dir: /app/services/application
+    command: ["node", "--import", "tsx", "src/reconciler.ts"]
+    environment:
+      <<: *application-env
+      SERVICE_NAME: payment-reconciler
+    depends_on: *infra-ready
+
+  gateway-sim:
+    <<: *app
+    working_dir: /app/simulators/gateway
+    command: ["node", "--import", "tsx", "src/main.ts"]
+    environment:
+      SERVICE_NAME: gateway-sim
+      REDIS_URL: redis://redis:6379
+      CALLBACK_SECRET: ${CALLBACK_SECRET:-local-callback-secret}
+    ports: ["4001:4000"]
+    depends_on: *infra-ready
+
+  scenario:
+    <<: *app
+    profiles: ["tools"]
+    restart: "no"
+    working_dir: /app/scenarios
+    entrypoint: ["node", "--import", "tsx", "src/run.ts"]
+    command: ["all"]
+    environment:
+      SERVICE_NAME: scenario
+      API_URL: http://application:3000
+      GATEWAY_SIM_URL: http://gateway-sim:4000
+      TOKEN_SECRET: ${TOKEN_SECRET:-local-token-secret}
+    depends_on:
+      application: { condition: service_healthy }
+      gateway-sim: { condition: service_started }
+
+  test:
+    <<: *app
+    profiles: ["tools"]
+    restart: "no"
     command: ["sh", "-c", "npm run typecheck && npm test"]
     environment:
       TEST_DATABASE_URL: postgres://shared_test:shared_test@postgres:5432/shared_test
+      APPLICATION_TEST_DATABASE_URL: postgres://application_test:application_test@postgres:5432/application_test
       RABBITMQ_URL: amqp://pariksha:pariksha@rabbitmq:5672
       REDIS_URL: redis://redis:6379
-    depends_on:
-      postgres: { condition: service_healthy }
-      rabbitmq: { condition: service_healthy }
-      redis: { condition: service_healthy }
+    depends_on: *infra-ready
 
 volumes:
   pgdata:

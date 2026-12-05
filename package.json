@@ -5,7 +5,8 @@
   "workspaces": [
     "packages/*",
     "services/*",
-    "simulators/*"
+    "simulators/*",
+    "scenarios"
   ],
   "scripts": {
     "typecheck": "tsc --noEmit",
@@ -18,6 +19,7 @@
     "@types/pg": "^8.23.1",
     "drizzle-kit": "^0.31.11",
     "typescript": "^5.9.0",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "@types/express": "^5.0.6"
   }
 }

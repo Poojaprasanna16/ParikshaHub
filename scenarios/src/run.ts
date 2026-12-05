@@ -1,0 +1,33 @@
+// Usage: run.ts <scenario number | all> [--seed N]
+import { parseArgs } from 'node:util';
+import { createContext } from './context';
+import { checkInvariants } from './invariants';
+import * as s01 from './s01-payment';
+
+const scenarios: Record<string, typeof s01> = { '1': s01 };
+
+const { positionals, values } = parseArgs({ allowPositionals: true, options: { seed: { type: 'string' } } });
+const which = positionals[0] ?? 'all';
+const seed = values.seed ? Number(values.seed) : Date.now() % 1_000_000;
+const ids = which === 'all' ? Object.keys(scenarios) : [which];
+
+let failed = 0;
+for (const id of ids) {
+  const scenario = scenarios[id];
+  if (!scenario) {
+    console.error(`scenario ${id} is not implemented; available: ${Object.keys(scenarios).join(', ')}`);
+    process.exit(2);
+  }
+  console.log(`\nscenario ${id}: ${scenario.title} (seed ${seed})`);
+  try {
+    const ctx = createContext(seed);
+    await scenario.run(ctx);
+    await checkInvariants(ctx);
+    console.log(`scenario ${id} PASSED`);
+  } catch (err) {
+    failed++;
+    console.error(err instanceof Error ? err.message : err);
+    console.log(`scenario ${id} FAILED`);
+  }
+}
+process.exit(failed ? 1 : 0);

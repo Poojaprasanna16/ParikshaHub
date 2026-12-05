@@ -20,3 +20,8 @@ REVOKE CONNECT ON DATABASE evaluation FROM PUBLIC;
 REVOKE CONNECT ON DATABASE results FROM PUBLIC;
 REVOKE CONNECT ON DATABASE notification FROM PUBLIC;
 REVOKE CONNECT ON DATABASE shared_test FROM PUBLIC;
+
+-- Used only by the application service's tests.
+CREATE ROLE application_test LOGIN PASSWORD 'application_test';
+CREATE DATABASE application_test OWNER application_test;
+REVOKE CONNECT ON DATABASE application_test FROM PUBLIC;
