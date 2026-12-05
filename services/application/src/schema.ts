@@ -9,6 +9,8 @@ export const applicants = pgTable('applicants', {
   name: text('name').notNull(),
   dateOfBirth: date('date_of_birth').notNull(),
   phone: text('phone').notNull(),
+  /** Salted scrypt hash. Empty never matches. */
+  passwordHash: text('password_hash').notNull().default(''),
   category: text('category').notNull(),
   districtPreferences: integer('district_preferences').array().notNull(),
   needsGroundFloor: boolean('needs_ground_floor').notNull(),

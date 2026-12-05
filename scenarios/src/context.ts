@@ -57,6 +57,7 @@ export function createContext(seed: number) {
         name: `Demo Applicant ${int(1, 9999)}`,
         dateOfBirth: `${int(1985, 2005)}-0${int(1, 9)}-1${int(0, 9)}`,
         phone: `9${int(100000000, 999999999)}`,
+        password: 'scenario-password',
         category,
         districtPreferences: [first, first + 1, first + 2],
       });
