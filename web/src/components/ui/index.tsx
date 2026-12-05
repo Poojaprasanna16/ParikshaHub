@@ -32,6 +32,16 @@ export {
   Checkbox,
 } from 'antd';
 
+/** Puts the required asterisk after the field name, on every form. */
+export const formDefaults = {
+  requiredMark: (label: ReactNode, { required }: { required: boolean }) => (
+    <>
+      {label}
+      {required && <span className="required-mark">*</span>}
+    </>
+  ),
+};
+
 export function PageHeader({ title, subtitle, extra }: { title: string; subtitle?: string; extra?: ReactNode }) {
   return (
     <div className="page-header">

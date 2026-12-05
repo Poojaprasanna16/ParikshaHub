@@ -1,6 +1,6 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { ApplicantShell, StaffShell } from './components/layout/Shell';
-import { AntApp, ConfigProvider } from './components/ui';
+import { AntApp, ConfigProvider, formDefaults } from './components/ui';
 import { Landing } from './pages/Landing';
 import { StaffLogin } from './pages/StaffLogin';
 import { Verify } from './pages/Verify';
@@ -21,7 +21,7 @@ function Home() {
 
 export function App() {
   return (
-    <ConfigProvider theme={antdTheme()}>
+    <ConfigProvider theme={antdTheme()} form={formDefaults}>
       <AntApp>
         <BrowserRouter>
           <Routes>
