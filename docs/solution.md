@@ -95,6 +95,13 @@ second account. The format is checked (12 digits, not starting 0 or 1), nothing
 more. The site asks for a made-up number, because it must hold no real personal data.
 Candidates must be 18 or older, which is an assumption.
 
+**16. Staff are divided by department.** One table in `packages/shared/src/auth.ts`
+says who may do what; every staff route checks it, and the pages only follow it.
+Evaluation cannot publish results and Publication cannot change keys. Accounts are
+created by the administrator; there is no staff self-registration. The brief does not
+list roles, so these are our choice. Recruiting departments are a different thing and
+are not built.
+
 ## Known limitations
 
 - The evaluation service does not check sheets against the list of seated
@@ -120,6 +127,9 @@ Candidates must be 18 or older, which is an assumption.
 - Killing the allocation worker mid-run has not been tested live.
 - Payment gateway fault switches have no authentication.
 - Sign-in has no attempt limit.
+- A disabled staff account keeps working until its token ends, at most one hour,
+  because other services cannot see the account table.
+- Staff cannot change their own password, and actions are not recorded per person.
 
 ## Use of AI
 

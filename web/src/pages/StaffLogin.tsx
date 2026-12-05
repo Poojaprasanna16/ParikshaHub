@@ -4,12 +4,12 @@ import { Hero } from '../components/layout/Hero';
 import { Button, Form, Input, SectionCard } from '../components/ui';
 import { request } from '../lib/api';
 import { useAction } from '../lib/hooks';
-import { signIn, token } from '../lib/session';
+import { saveStaff, staffInfo, token } from '../lib/session';
 
 export function StaffLogin() {
   const navigate = useNavigate();
   const { busy, act } = useAction();
-  if (token('staff')) return <Navigate to="/staff" replace />;
+  if (token('staff') && staffInfo()) return <Navigate to="/staff" replace />;
 
   return (
     <div className="landing">
@@ -31,7 +31,7 @@ export function StaffLogin() {
             layout="vertical"
             onFinish={(body) =>
               act(async () => {
-                signIn('staff', (await request('/application/admin/sessions', { body })).token);
+                saveStaff(await request('/application/admin/sessions', { body }));
                 navigate('/staff');
               })
             }

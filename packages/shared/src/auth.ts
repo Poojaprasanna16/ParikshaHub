@@ -18,7 +18,31 @@ export async function checkPassword(password: string, stored: string): Promise<b
   return given.length === expected.length && timingSafeEqual(given, expected);
 }
 
-export type Role = 'applicant' | 'admin' | 'hub';
+/** Departments inside the board. 'admin' is the super administrator. */
+export const DEPARTMENTS = ['applications', 'allocation', 'evaluation', 'publication'] as const;
+export type Department = (typeof DEPARTMENTS)[number];
+export type Role = 'applicant' | 'admin' | 'hub' | Department;
+
+/**
+ * Who may do what. 'admin' may do all of it. Publication is kept apart from
+ * evaluation so the people who score cannot also release the marks.
+ */
+export const PERMISSIONS = {
+  'stats.view': DEPARTMENTS,
+  'applications.view': ['applications'],
+  'seats.manage': ['allocation'],
+  'roster.view': ['allocation', 'evaluation'],
+  'sheets.manage': ['evaluation'],
+  'marks.view': ['evaluation', 'publication'],
+  'results.publish': ['publication'],
+  'staff.manage': [],
+  'system.test': [],
+} satisfies Record<string, readonly Department[]>;
+export type Permission = keyof typeof PERMISSIONS;
+
+export const may = (role: Role, permission: Permission) =>
+  role === 'admin' || (PERMISSIONS[permission] as readonly Role[]).includes(role);
+export const permissionsOf = (role: Role) => (Object.keys(PERMISSIONS) as Permission[]).filter((p) => may(role, p));
 
 export interface Principal {
   role: Role;
@@ -34,9 +58,9 @@ export function verifySignature(secret: string, body: string | Buffer, signature
   return given.length === expected.length && timingSafeEqual(given, expected);
 }
 
-export function issueToken(secret: string, principal: Principal): string {
+export function issueToken(secret: string, principal: Principal, hours = TOKEN_HOURS): string {
   // Expiry uses the real clock: moving the exam clock must not sign people out.
-  const expiresAt = Date.now() + TOKEN_HOURS * 3_600_000;
+  const expiresAt = Date.now() + hours * 3_600_000;
   const payload = Buffer.from(JSON.stringify({ ...principal, expiresAt })).toString('base64url');
   return `${payload}.${sign(secret, payload)}`;
 }

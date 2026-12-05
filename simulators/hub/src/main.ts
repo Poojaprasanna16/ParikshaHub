@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto';
 import express from 'express';
 import { z } from 'zod';
-import { encodeSheet, generateSheet, handleErrors, HttpError, issueToken, log, requireEnv, requireRole } from '@ph/shared';
+import { encodeSheet, generateSheet, handleErrors, HttpError, issueToken, log, requireEnv, requirePermission } from '@ph/shared';
 
 const evaluation = requireEnv('EVALUATION_URL');
 const secret = requireEnv('TOKEN_SECRET');
@@ -82,7 +82,7 @@ const app = express();
 app.use(express.json());
 app.get('/health', (_req, res) => void res.json({ ok: true }));
 app.post('/_sim/upload', async (req, res) => {
-  requireRole(secret, req, 'admin');
+  requirePermission(secret, req, 'sheets.manage');
   res.json(await upload(request.parse(req.body)));
 });
 app.use(handleErrors);

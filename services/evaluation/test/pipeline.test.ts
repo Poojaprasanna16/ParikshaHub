@@ -188,6 +188,19 @@ describe('scenario 10: revised key', () => {
       const delta = seen.changes[0].questions.reduce((s: number, q: any) => s + q.marksAfter - q.marksBefore, 0);
       expect(delta).toBe(seen.marks[1].raw - seen.marks[0].raw);
       expect((await fetch(url)).status).toBe(401);
+
+      // Whoever scores cannot publish, and whoever publishes cannot change a key.
+      const as = async (role: 'evaluation' | 'publication', path: string) =>
+        (
+          await fetch(url.replace(`/me/marks/${EXAM}`, `/admin/exams/${EXAM}/${path}`), {
+            method: 'POST',
+            headers: { authorization: `Bearer ${issueToken('test', { role, subject: role })}`, 'content-type': 'application/json' },
+            body: '{}',
+          })
+        ).status;
+      expect(await as('evaluation', 'publication')).toBe(403);
+      expect(await as('evaluation', 'publication/')).toBe(403);
+      expect(await as('publication', 'keys')).toBe(403);
       // Published marks cannot be changed quietly by another key.
       await expect(publishKey(deps, EXAM, 'final', provisional)).rejects.toThrow('already published');
     } finally {

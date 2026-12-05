@@ -164,6 +164,17 @@ describe('what others can see of a card', () => {
       expect((await download(current.applicantId)).status).toBe(200);
       expect((await download(randomUUID())).status).toBe(404);
       expect((await download()).status).toBe(401);
+
+      // Seating belongs to one department; evaluation may only read who sits where.
+      const as = async (path: string) =>
+        (
+          await fetch(`${base}/admin/${path}`, {
+            headers: { authorization: `Bearer ${issueToken('test-token', { role: 'evaluation', subject: 'e' })}` },
+          })
+        ).status;
+      expect(await as('allocation/runs')).toBe(403);
+      expect(await as('admit-cards/live/report')).toBe(403);
+      expect(await as('allocation/roster')).toBe(200);
     } finally {
       server.close();
     }

@@ -2,7 +2,7 @@ import express, { Router } from 'express';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import PDFDocument from 'pdfkit';
 import type { Redis } from 'ioredis';
-import { HttpError, requireRole, verifySignature } from '@ph/shared';
+import { HttpError, permit, requireRole, verifySignature } from '@ph/shared';
 import { SHIFT_TIMES } from './card-pdf';
 import { replacePhoto, requeuePending, type Cards } from './cards';
 import { admitCards, allocationRuns, assignments, candidates, centres } from './schema';
@@ -31,6 +31,7 @@ export function cardRoutes(deps: CardDeps) {
   const { db, storage, redis, tokenSecret, qrSecret } = deps;
   const open = Router();
   const staff = Router();
+  const seats = permit(tokenSecret, 'seats.manage');
   const me = (req: express.Request) => requireRole(tokenSecret, req, 'applicant').subject;
 
   const currentCard = async (applicantId: string) =>
@@ -104,7 +105,7 @@ export function cardRoutes(deps: CardDeps) {
     });
   });
 
-  staff.get('/admin/admit-cards/:cohort/report', async (req, res) => {
+  staff.get('/admin/admit-cards/:cohort/report', seats, async (req, res) => {
     const { cohort } = req.params;
     const counts = (
       await db.execute(sql`
@@ -128,7 +129,7 @@ export function cardRoutes(deps: CardDeps) {
   });
 
   /** Slower check: how many ready cards really have a file. */
-  staff.get('/admin/admit-cards/:cohort/files', async (req, res) => {
+  staff.get('/admin/admit-cards/:cohort/files', seats, async (req, res) => {
     const { cohort } = req.params;
     const stored = new Set(await storage.list(`cards/${cohort}/`));
     const ready = await db
@@ -138,12 +139,12 @@ export function cardRoutes(deps: CardDeps) {
     res.json({ files: stored.size, readyWithoutFile: ready.filter((r) => !stored.has(r.key!)).length });
   });
 
-  staff.post('/admin/admit-cards/:cohort/requeue', async (req, res) => {
+  staff.post('/admin/admit-cards/:cohort/requeue', seats, async (req, res) => {
     res.json({ chunks: await requeuePending(deps, req.params.cohort) });
   });
 
   /** Fault switch: the next worker to render the Nth card from now dies on the spot. */
-  staff.post('/admin/faults/admit-card-crash', async (req, res) => {
+  staff.post('/admin/faults/admit-card-crash', permit(tokenSecret, 'system.test'), async (req, res) => {
     if (!deps.allowFaults) throw new HttpError(403, 'fault injection is disabled');
     const after = Number(req.body?.afterCards);
     if (!Number.isInteger(after) || after < 1) throw new HttpError(400, 'afterCards must be a positive integer');

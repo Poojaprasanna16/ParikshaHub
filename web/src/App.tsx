@@ -8,6 +8,7 @@ import { AdmitCard } from './pages/applicant/AdmitCard';
 import { Apply } from './pages/applicant/Apply';
 import { Dashboard } from './pages/applicant/Dashboard';
 import { Result } from './pages/applicant/Result';
+import { Accounts } from './pages/staff/Accounts';
 import { Allocation } from './pages/staff/Allocation';
 import { Applications } from './pages/staff/Applications';
 import { Exams } from './pages/staff/Exams';
@@ -39,6 +40,7 @@ export function App() {
               <Route path="applications" element={<Applications />} />
               <Route path="allocation" element={<Allocation />} />
               <Route path="exams" element={<Exams />} />
+              <Route path="accounts" element={<Accounts />} />
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

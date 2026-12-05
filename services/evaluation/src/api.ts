@@ -1,7 +1,7 @@
 import express from 'express';
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { handleErrors, HttpError, OPTIONS, QUESTIONS, requireRole, traceRequests } from '@ph/shared';
+import { handleErrors, HttpError, OPTIONS, permit, QUESTIONS, requireRole, traceRequests } from '@ph/shared';
 import { blockers, dismissImage, publishKey, receiveImage, recordAttendance, registerBatch, reviewSheet, schedulePublication, type Deps } from './pipeline';
 import { explainChange, type ShiftKeys } from './scoring';
 import { answerKeys, applicantNumbers, exams, images, sheets } from './schema';
@@ -90,17 +90,16 @@ export function createApi(options: ApiOptions) {
     return { applicationNo, shift: sheet.shift, marks, changes };
   }
 
-  // Exam staff.
-  app.use('/admin', (req, _res, next) => {
-    requireRole(tokenSecret, req, 'admin');
-    next();
-  });
-  app.post('/admin/exams/:examId/keys', async (req, res) => {
+  // Exam staff: each route names what it needs.
+  app.use('/admin', permit(tokenSecret, 'stats.view'));
+  const sheetWork = permit(tokenSecret, 'sheets.manage');
+  const viewMarks = permit(tokenSecret, 'marks.view');
+  app.post('/admin/exams/:examId/keys', sheetWork, async (req, res) => {
     const { kind, shifts } = keyBody.parse(req.body);
     res.status(201).json({ version: await publishKey(options, id.parse(req.params.examId), kind, shifts as ShiftKeys) });
   });
 
-  app.get('/admin/exams', async (_req, res) => {
+  app.get('/admin/exams', viewMarks, async (_req, res) => {
     const rows = await db.execute(sql`
       select e.id, e.publish_at as "publishAt",
              (select count(*) from sheets s where s.exam_id = e.id)::int as sheets,
@@ -109,7 +108,7 @@ export function createApi(options: ApiOptions) {
     res.json(rows.rows);
   });
 
-  app.get('/admin/exams/:examId/summary', async (req, res) => {
+  app.get('/admin/exams/:examId/summary', viewMarks, async (req, res) => {
     const examId = id.parse(req.params.examId);
     const counts = (
       await db.execute(sql`
@@ -133,7 +132,7 @@ export function createApi(options: ApiOptions) {
   });
 
   /** Every current mark with what produced it. */
-  app.get('/admin/exams/:examId/key', async (req, res) => {
+  app.get('/admin/exams/:examId/key', sheetWork, async (req, res) => {
     const [key] = await db
       .select()
       .from(answerKeys)
@@ -144,7 +143,7 @@ export function createApi(options: ApiOptions) {
     res.json({ version: key.version, kind: key.kind, shifts: key.shifts });
   });
 
-  app.get('/admin/exams/:examId/marks', async (req, res) => {
+  app.get('/admin/exams/:examId/marks', viewMarks, async (req, res) => {
     const examId = id.parse(req.params.examId);
     const rows = await db.execute(sql`
       select ns.application_no as "applicationNo", sc.raw::float as raw, ns.normalised::float as normalised,
@@ -158,13 +157,13 @@ export function createApi(options: ApiOptions) {
     res.json(rows.rows);
   });
 
-  app.get('/admin/exams/:examId/sheets/:applicationNo/explain', async (req, res) => {
+  app.get('/admin/exams/:examId/sheets/:applicationNo/explain', sheetWork, async (req, res) => {
     const record = await explain(id.parse(req.params.examId), id.parse(req.params.applicationNo));
     if (!record) throw new HttpError(404, 'no sheet for this candidate');
     res.json(record);
   });
 
-  app.get('/admin/exams/:examId/review', async (req, res) => {
+  app.get('/admin/exams/:examId/review', sheetWork, async (req, res) => {
     const examId = id.parse(req.params.examId);
     res.json({
       sheets: await db
@@ -179,23 +178,23 @@ export function createApi(options: ApiOptions) {
         .limit(500),
     });
   });
-  app.post('/admin/exams/:examId/review/:applicationNo', async (req, res) => {
+  app.post('/admin/exams/:examId/review/:applicationNo', sheetWork, async (req, res) => {
     const { answers } = z.object({ answers: z.string().regex(/^[ABCD*-]{150}$/) }).parse(req.body);
     await reviewSheet(options, id.parse(req.params.examId), id.parse(req.params.applicationNo), answers);
     res.json({ saved: true });
   });
-  app.post('/admin/exams/:examId/images/:sha256/dismiss', async (req, res) => {
+  app.post('/admin/exams/:examId/images/:sha256/dismiss', sheetWork, async (req, res) => {
     const { note } = z.object({ note: z.string().min(3) }).parse(req.body);
     await dismissImage(options, id.parse(req.params.examId), hex.parse(req.params.sha256), note);
     res.json({ dismissed: true });
   });
-  app.post('/admin/exams/:examId/publication', async (req, res) => {
+  app.post('/admin/exams/:examId/publication', permit(tokenSecret, 'results.publish'), async (req, res) => {
     const { at } = z.object({ at: z.iso.datetime() }).parse(req.body);
     await schedulePublication(options, id.parse(req.params.examId), new Date(at));
     res.json({ publishAt: at });
   });
 
-  app.post('/admin/faults/scoring-crash', async (req, res) => {
+  app.post('/admin/faults/scoring-crash', permit(tokenSecret, 'system.test'), async (req, res) => {
     if (!options.allowFaults) throw new HttpError(403, 'fault injection is disabled');
     const { afterChunks } = z.object({ afterChunks: z.number().int().positive() }).parse(req.body);
     await options.setFault(afterChunks);

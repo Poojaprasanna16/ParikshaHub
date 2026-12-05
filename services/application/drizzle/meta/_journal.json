@@ -22,6 +22,13 @@
       "when": 1796470621630,
       "tag": "0002_register_then_apply",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796471977207,
+      "tag": "0003_staff_users",
+      "breakpoints": true
     }
   ]
 }
