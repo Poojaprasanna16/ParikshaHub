@@ -44,6 +44,8 @@ export async function seedSynthetic(db: Db, cohort: string, seed: number, from: 
     });
     await db.insert(candidates).values(rows).onConflictDoNothing();
   }
+  // Fresh statistics after a bulk load; stale ones can turn joins quadratic.
+  await db.execute(sql`analyze candidates`);
 }
 
 export async function requestRun(db: Db, clock: Clock, cohort: string): Promise<string> {
@@ -91,6 +93,7 @@ export async function executeRun(db: Db, runId: string) {
     try {
       const seated = allocate(input, await tx.select().from(centres));
       await insertAssignments(tx, runId, seated);
+      await tx.execute(sql`analyze assignments`);
       await tx.update(allocationRuns).set({ status: 'done' }).where(eq(allocationRuns.id, runId));
       log.info({ runId, seated: seated.length }, 'allocation done');
     } catch (err) {
@@ -141,15 +144,19 @@ export async function verifyRun(db: Db | Tx, runId: string) {
       select 1 from assignments a join centres c on c.id = a.centre_id
        where a.run_id = ${runId}
        group by a.centre_id, a.shift, c.seats having count(*) > c.seats) x`);
+  // EXCEPT, not NOT EXISTS: with stale statistics the planner turned the latter
+  // into a nested loop that took over a minute for 20,000 rows.
   const unseated = await one(sql`
-    select count(*)::int as n from candidates c
-     where c.cohort = ${run.cohort} and not exists
-       (select 1 from assignments a where a.run_id = ${runId} and a.applicant_id = c.applicant_id)`);
+    select count(*)::int as n from (
+      select applicant_id from candidates where cohort = ${run.cohort}
+      except
+      select applicant_id from assignments where run_id = ${runId}) x`);
   const accessibility = await one(sql`
-    select count(*)::int as n from assignments a
-      join candidates c on c.cohort = ${run.cohort} and c.applicant_id = a.applicant_id
-      join centres s on s.id = a.centre_id
-     where a.run_id = ${runId} and c.needs_ground_floor and a.seat_no > s.ground_seats`);
+    select count(*)::int as n from (
+      select applicant_id from candidates where cohort = ${run.cohort} and needs_ground_floor
+      except
+      select a.applicant_id from assignments a join centres s on s.id = a.centre_id
+       where a.run_id = ${runId} and a.seat_no <= s.ground_seats) x`);
   const ranks = await db.execute(sql`
     select preference_rank as rank, count(*)::int as n from assignments
      where run_id = ${runId} group by 1 order by 1`);
