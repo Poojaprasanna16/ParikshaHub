@@ -10,7 +10,8 @@ Exam platform for the (fictional) Saptagiri State Recruitment Board.
 | Applications and exam fee, gateway simulator | built (scenario 1) |
 | Seat allocation for 9 lakh applicants | built (scenario 2) |
 | Admit cards with photo and QR check | built (scenario 4; scenario 5 has a test only) |
-| Scanning, scoring, results, notifications | not built yet |
+| Sheet upload and reading, answer keys, scoring, normalisation | built (scenarios 7, 10, 11); no web pages yet |
+| Result publication with ranks, notifications, departments, objections | not built yet |
 | Web pages for applicants and exam staff | basic, grows with each part |
 | Public deployment | not built yet |
 
@@ -22,7 +23,9 @@ Needs only a container runtime.
 docker compose up -d --build --wait         # start everything
 docker compose run --rm test                # type check and tests
 docker compose run --rm --no-deps scenario 1 --seed 42  # scenario 1 (payment)
-docker compose up -d --scale admit-card-worker=2
+docker compose run --rm --no-deps scenario 7 --seed 42  # broken and repeated uploads
+docker compose run --rm --no-deps scenario 10 --seed 42 # revised answer key
+docker compose run --rm --no-deps scenario 11 --seed 42 # scoring worker killed while re-scoring
 docker compose run --rm --no-deps scenario 4 --seed 7   # 5,000 cards, kills a worker halfway
 docker compose run --rm --no-deps scenario 2 --seed 42  # scenario 2 (9 lakh; takes about 5 minutes)
 docker compose run --rm --no-deps -e SCENARIO_APPLICANTS=50000 scenario 2   # quicker look
@@ -42,7 +45,9 @@ Open **http://localhost:8000** for the web pages.
 |---|---|
 | Application API | http://localhost:8080 |
 | Exam operations API | http://localhost:8082 |
+| Evaluation API | http://localhost:8083 |
 | Gateway simulator | http://localhost:4001 |
+| Scanning hub simulator | http://localhost:4002 |
 | RabbitMQ console (`pariksha` / `pariksha`) | http://localhost:15672 |
 
 All passwords and secrets in `docker-compose.yml` are dummy values for local use.
@@ -68,6 +73,8 @@ not say who is eligible.
 | `packages/shared` | outbox, inbox, broker topology, retries, event versions, trace ID, clock, auth |
 | `services/application` | applications, fees, reconciler worker |
 | `services/examops` | centres, candidates, allocation and its worker |
+| `services/evaluation` | uploads, sheet reading, keys, scoring, normalisation |
+| `simulators/hub` | scanning hub that generates and uploads sheets |
 | `simulators/gateway` | payment gateway with failure switches |
 | `web` | React pages |
 
