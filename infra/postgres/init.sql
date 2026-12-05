@@ -1,0 +1,22 @@
+-- One database and one login per service. CONNECT is revoked from PUBLIC, so a
+-- service cannot read another service's data even by mistake.
+CREATE ROLE application LOGIN PASSWORD 'application';
+CREATE ROLE examops LOGIN PASSWORD 'examops';
+CREATE ROLE evaluation LOGIN PASSWORD 'evaluation';
+CREATE ROLE results LOGIN PASSWORD 'results';
+CREATE ROLE notification LOGIN PASSWORD 'notification';
+CREATE ROLE shared_test LOGIN PASSWORD 'shared_test';
+
+CREATE DATABASE application OWNER application;
+CREATE DATABASE examops OWNER examops;
+CREATE DATABASE evaluation OWNER evaluation;
+CREATE DATABASE results OWNER results;
+CREATE DATABASE notification OWNER notification;
+CREATE DATABASE shared_test OWNER shared_test;
+
+REVOKE CONNECT ON DATABASE application FROM PUBLIC;
+REVOKE CONNECT ON DATABASE examops FROM PUBLIC;
+REVOKE CONNECT ON DATABASE evaluation FROM PUBLIC;
+REVOKE CONNECT ON DATABASE results FROM PUBLIC;
+REVOKE CONNECT ON DATABASE notification FROM PUBLIC;
+REVOKE CONNECT ON DATABASE shared_test FROM PUBLIC;

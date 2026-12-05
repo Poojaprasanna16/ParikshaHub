@@ -1,0 +1,23 @@
+{
+  "name": "parikshahub",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "services/*",
+    "simulators/*"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "db:generate": "npm run db:generate --workspaces --if-present"
+  },
+  "devDependencies": {
+    "@types/amqplib": "^2.2.1",
+    "@types/node": "^24.0.0",
+    "@types/pg": "^8.23.1",
+    "drizzle-kit": "^0.31.11",
+    "typescript": "^5.9.0",
+    "vitest": "^5.1.2"
+  }
+}
