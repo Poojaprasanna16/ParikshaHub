@@ -37,6 +37,9 @@ h1, h2, h3 { color: var(--color-navy); }
 .shell__header { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--color-surface); border-bottom: 1px solid var(--color-border); padding: 0 24px; }
 .shell__content { padding: 24px; max-width: 1200px; width: 100%; margin: 0 auto; }
 
+/* Forms */
+.required-mark { margin-left: 4px; color: var(--color-danger); }
+
 /* Cards */
 .card.ant-card { border-radius: var(--radius); border-color: var(--color-border); box-shadow: var(--shadow); height: 100%; }
 .stat { display: flex; align-items: center; gap: 14px; }
