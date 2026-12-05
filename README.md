@@ -9,7 +9,8 @@ Exam platform for the (fictional) Saptagiri State Recruitment Board.
 | Messaging foundation (outbox, inbox, retries, dead-letter, event versions) | built |
 | Applications and exam fee, gateway simulator | built (scenario 1) |
 | Seat allocation for 9 lakh applicants | built (scenario 2) |
-| Admit cards, scanning, scoring, results, notifications | not built yet |
+| Admit cards with photo and QR check | built (scenario 4; scenario 5 has a test only) |
+| Scanning, scoring, results, notifications | not built yet |
 | Web pages for applicants and exam staff | basic, grows with each part |
 | Public deployment | not built yet |
 
@@ -20,9 +21,11 @@ Needs only a container runtime.
 ```sh
 docker compose up -d --build --wait         # start everything
 docker compose run --rm test                # type check and tests
-docker compose run --rm scenario 1 --seed 42  # scenario 1 (payment)
-docker compose run --rm scenario 2 --seed 42  # scenario 2 (9 lakh; takes about 5 minutes)
-docker compose run --rm -e SCENARIO_APPLICANTS=50000 scenario 2   # quicker look
+docker compose run --rm --no-deps scenario 1 --seed 42  # scenario 1 (payment)
+docker compose up -d --scale admit-card-worker=2
+docker compose run --rm --no-deps scenario 4 --seed 7   # 5,000 cards, kills a worker halfway
+docker compose run --rm --no-deps scenario 2 --seed 42  # scenario 2 (9 lakh; takes about 5 minutes)
+docker compose run --rm --no-deps -e SCENARIO_APPLICANTS=50000 scenario 2   # quicker look
 docker compose up -d --scale payment-reconciler=3   # more copies of a worker
 docker compose kill payment-reconciler      # stop one component on its own
 docker compose --profile tools down -v      # stop and delete data
@@ -67,6 +70,8 @@ not say who is eligible.
 | `services/examops` | centres, candidates, allocation and its worker |
 | `simulators/gateway` | payment gateway with failure switches |
 | `web` | React pages |
+
+`--no-deps` stops `compose run` from resetting scaled workers back to one copy.
 | `scenarios` | scenario runner and invariant checks |
 | `infra/` | database initialisation |
 

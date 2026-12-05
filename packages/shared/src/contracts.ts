@@ -33,6 +33,20 @@ export const AllocationCommitted = defineEvent({
   schema: z.object({ runId: z.uuid(), cohort: z.string() }),
 });
 
+/** A slice of a bulk admit card run, by card sequence number. */
+export const AdmitCardChunk = defineEvent({
+  type: 'admit-card.chunk-requested',
+  version: 1,
+  schema: z.object({ cohort: z.string(), fromSeq: z.number().int(), toSeq: z.number().int() }),
+});
+
+/** One card that must not wait behind a bulk run. */
+export const AdmitCardUrgent = defineEvent({
+  type: 'admit-card.urgent-requested',
+  version: 1,
+  schema: z.object({ cardId: z.uuid() }),
+});
+
 const RETRIES = [1_000, 5_000, 30_000, 120_000];
 
 export const queues = {
@@ -46,6 +60,14 @@ export const queues = {
     bindings: [AllocationRequested.type],
     retryDelaysMs: RETRIES,
   },
+  examopsCommitted: {
+    name: 'examops.allocation-committed',
+    bindings: [AllocationCommitted.type],
+    retryDelaysMs: RETRIES,
+  },
+  // Separate queues, each with its own consumer: urgent work never queues behind bulk.
+  admitCardsBulk: { name: 'examops.admit-cards.bulk', bindings: [AdmitCardChunk.type], retryDelaysMs: RETRIES },
+  admitCardsUrgent: { name: 'examops.admit-cards.urgent', bindings: [AdmitCardUrgent.type], retryDelaysMs: RETRIES },
 } satisfies Record<string, QueueDef>;
 
 /** Every process declares all of these when it connects. */

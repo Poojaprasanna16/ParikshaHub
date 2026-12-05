@@ -8,12 +8,24 @@ x-app: &app
   pull_policy: never
   restart: unless-stopped
 
+x-examops-ready: &examops-ready
+  postgres: { condition: service_healthy }
+  rabbitmq: { condition: service_healthy }
+  redis: { condition: service_healthy }
+  objects: { condition: service_healthy }
+
 x-infra-ready: &infra-ready
   postgres: { condition: service_healthy }
   rabbitmq: { condition: service_healthy }
   redis: { condition: service_healthy }
 
 x-examops-env: &examops-env
+  S3_ENDPOINT: http://objects:7070
+  S3_ACCESS_KEY: pariksha
+  S3_SECRET_KEY: pariksha-local-secret
+  QR_SECRET: ${QR_SECRET:-local-qr-secret}
+  PUBLIC_WEB_URL: ${PUBLIC_WEB_URL:-http://localhost:8000}
+  ALLOW_FAULTS: "true"
   DATABASE_URL: postgres://examops:examops@postgres:5432/examops
   RABBITMQ_URL: amqp://pariksha:pariksha@rabbitmq:5672
   REDIS_URL: redis://redis:6379
@@ -72,6 +84,21 @@ services:
       interval: 3s
       retries: 20
 
+  # S3-compatible object store for photos, admit cards and (later) sheet images.
+  objects:
+    image: versity/versitygw:v1.11.0
+    command: ["posix", "/data"]
+    environment:
+      ROOT_ACCESS_KEY: pariksha
+      ROOT_SECRET_KEY: pariksha-local-secret
+    volumes:
+      - objectdata:/data
+    ports: ["57070:7070"]
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "7070"]
+      interval: 3s
+      retries: 20
+
   application:
     <<: *app
     build: .
@@ -107,7 +134,7 @@ services:
       <<: *examops-env
       SERVICE_NAME: examops
     ports: ["8082:3000"]
-    depends_on: *infra-ready
+    depends_on: *examops-ready
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
       interval: 3s
@@ -120,7 +147,17 @@ services:
     environment:
       <<: *examops-env
       SERVICE_NAME: allocation-worker
-    depends_on: *infra-ready
+    depends_on: *examops-ready
+
+  # Worker; safe to run several: docker compose up -d --scale admit-card-worker=4
+  admit-card-worker:
+    <<: *app
+    working_dir: /app/services/examops
+    command: ["node", "--import", "tsx", "src/admit-card-worker.ts"]
+    environment:
+      <<: *examops-env
+      SERVICE_NAME: admit-card-worker
+    depends_on: *examops-ready
 
   gateway-sim:
     <<: *app
@@ -159,6 +196,7 @@ services:
       application: { condition: service_healthy }
       examops: { condition: service_healthy }
       allocation-worker: { condition: service_started }
+      admit-card-worker: { condition: service_started }
       gateway-sim: { condition: service_started }
 
   test:
@@ -172,9 +210,13 @@ services:
       EXAMOPS_TEST_DATABASE_URL: postgres://examops_test:examops_test@postgres:5432/examops_test
       RABBITMQ_URL: amqp://pariksha:pariksha@rabbitmq:5672
       REDIS_URL: redis://redis:6379
-    depends_on: *infra-ready
+      S3_ENDPOINT: http://objects:7070
+      S3_ACCESS_KEY: pariksha
+      S3_SECRET_KEY: pariksha-local-secret
+    depends_on: *examops-ready
 
 volumes:
   pgdata:
   rabbitdata:
   redisdata:
+  objectdata:

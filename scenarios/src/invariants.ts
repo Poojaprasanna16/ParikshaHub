@@ -21,10 +21,16 @@ export async function checkInvariants(ctx: Context) {
     check(v.unseated === 0 && v.doubleSeated === 0, '3: every candidate holds exactly one seat');
   }
 
+  for (const cohort of ctx.cardCohorts) {
+    const url = `${ctx.examops}/admin/admit-cards/${cohort}/report`;
+    const r = (await ctx.send('GET', url, undefined, ctx.adminToken)).body;
+    check(r.missing === 0 && r.duplicates === 0, `8: one valid card per seated candidate (${r.ready} ready)`);
+  }
+
   const [first, second] = [await ctx.apply(), await ctx.apply()];
   const peek = await ctx.send('GET', `${ctx.api}/admin/applications/${second.applicationNo}`, undefined, first.token);
   const anonymous = await ctx.send('GET', `${ctx.api}/applications/me`);
   check(peek.status === 403 && anonymous.status === 401, "10: no access to another applicant's record");
 
-  console.log('  --  4 to 9: not checked, the features they cover are not built yet');
+  console.log('  --  4 to 7 and 9: not checked, the features they cover are not built yet');
 }

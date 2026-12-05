@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { AdmitCard } from './AdmitCard';
 import { request } from './api';
 import { useAction } from './useAction';
 
@@ -106,6 +107,7 @@ function Status({ token, signOut }: { token: string; signOut: () => void }) {
   }, [token]);
 
   return (
+    <>
     <section>
       <h2>Your application</h2>
       {me && (
@@ -144,7 +146,9 @@ function Status({ token, signOut }: { token: string; signOut: () => void }) {
       </div>
       {message && <p>{message}</p>}
       {error && <p className="error">{error}</p>}
-      <p className="note">Admit card and result will appear here once those parts are built.</p>
+      <p className="note">Results will appear here once that part is built.</p>
     </section>
+    <AdmitCard token={token} />
+    </>
   );
 }

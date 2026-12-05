@@ -17,6 +17,7 @@ export function createContext(seed: number) {
   const applicants: Applicant[] = [];
   const examops = requireEnv('EXAMOPS_URL');
   const allocationRuns: string[] = [];
+  const cardCohorts: string[] = [];
 
   // mulberry32
   let state = seed >>> 0;
@@ -44,6 +45,8 @@ export function createContext(seed: number) {
     gateway,
     examops,
     allocationRuns,
+    cardCohorts,
+    runId,
     adminToken,
     applicants,
     int,

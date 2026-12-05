@@ -8,6 +8,13 @@
       "when": 1796448530101,
       "tag": "0000_init",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796451383332,
+      "tag": "0001_admit_cards",
+      "breakpoints": true
     }
   ]
 }
