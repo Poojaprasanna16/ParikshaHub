@@ -6,7 +6,9 @@
 |---|---|
 | 1 Payment timeout and duplicate callback | passes: test and runner |
 | 2 Allocation of 9 lakh applicants | passes: test (20,000) and runner (900,000, about 25 s per run on an 8-core laptop) |
-| 3 to 18 | not built yet |
+| 4 Admit cards, worker killed halfway | passes: test and runner (5,000 cards, 82 per second with 2 workers on an 8-core laptop, so about 3 hours for 9 lakh) |
+| 5 Photo change | test passes; no runner scenario yet |
+| 3, 6 to 18 | not built yet |
 
 ## Open questions and what was decided
 
@@ -41,7 +43,21 @@ database even if the allocator has a bug.
 **5. An allocation run is one transaction.** A killed worker leaves nothing behind.
 Cost: a crash repeats the whole run (about 25 s).
 
+**6. Admit card rows are created before any file.** "What is missing" is then a
+query. A card is rendered to a fixed object key and only moves from pending to
+ready, so redelivery repeats work without duplicating anything. Urgent cards have
+their own queue and consumer. A changed photo revokes the old card and creates the
+next version in one transaction.
+
+**7. Versity S3 Gateway as object store.** The MinIO image we first chose could not
+be pulled. This one is small and keeps files on a volume.
+
 ## Known limitations
+
+- Admit cards are verified by the exam operations service, not yet by a read model
+  that survives it being down.
+- A card without an uploaded photo shows an empty box.
+- Admit card rendering is CPU bound; about 41 cards per second per worker.
 
 - Applications confirmed after a run is committed get no seat yet. Invariant 3 is
   broken for them until incremental allocation exists.
