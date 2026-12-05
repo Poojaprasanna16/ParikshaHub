@@ -42,11 +42,11 @@ export function Applications() {
           columns={[
             { title: 'Number', dataIndex: 'applicationNo' },
             { title: 'Name', dataIndex: 'name' },
-            { title: 'Category', dataIndex: 'category' },
+            { title: 'Category', dataIndex: 'category', render: (v) => v ?? '—' },
             { title: 'Fee', dataIndex: 'feeStatus', render: (v) => <StatusTag value={v} /> },
             { title: 'Ground floor', dataIndex: 'needsGroundFloor', render: (v) => (v ? 'Yes' : '—') },
             { title: 'Scribe', dataIndex: 'needsScribe', render: (v) => (v ? 'Yes' : '—') },
-            { title: 'Applied', dataIndex: 'appliedAt', render: (v) => new Date(v).toLocaleString() },
+            { title: 'Applied', dataIndex: 'appliedAt', render: (v) => (v ? new Date(v).toLocaleString() : '—') },
           ]}
         />
       </SectionCard>

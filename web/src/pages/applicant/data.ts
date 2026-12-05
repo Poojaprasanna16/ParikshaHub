@@ -5,12 +5,13 @@ export interface Me {
   name: string;
   dateOfBirth: string;
   phone: string;
-  category: string;
-  feeStatus: 'unpaid' | 'paid' | 'waived';
-  districtPreferences: number[];
-  needsGroundFloor: boolean;
-  needsScribe: boolean;
-  appliedAt: string;
+  feeStatus: 'not_applied' | 'unpaid' | 'paid' | 'waived';
+  /** Null until the person applies for the exam. */
+  category: string | null;
+  districtPreferences: number[] | null;
+  needsGroundFloor: boolean | null;
+  needsScribe: boolean | null;
+  appliedAt: string | null;
 }
 
 export interface Card {

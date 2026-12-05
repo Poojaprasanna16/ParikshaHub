@@ -35,10 +35,11 @@ export async function announceConfirmed(tx: Tx, a: typeof applicants.$inferSelec
       applicationNo: applicationNo(a.seq),
       name: a.name,
       dateOfBirth: a.dateOfBirth,
-      appliedAt: a.appliedAt.toISOString(),
-      districtPreferences: a.districtPreferences,
-      needsGroundFloor: a.needsGroundFloor,
-      needsScribe: a.needsScribe,
+      // Only called once the exam choices have been saved.
+      appliedAt: a.appliedAt!.toISOString(),
+      districtPreferences: a.districtPreferences!,
+      needsGroundFloor: a.needsGroundFloor!,
+      needsScribe: a.needsScribe!,
     },
     now,
   );
@@ -99,6 +100,7 @@ export async function payExamFee(deps: Deps, applicantId: string): Promise<'paid
   const { db, gateway } = deps;
   const [applicant] = await db.select().from(applicants).where(eq(applicants.id, applicantId));
   if (!applicant) throw new HttpError(404, 'no such application');
+  if (applicant.feeStatus === 'not_applied') throw new HttpError(409, 'apply for the exam first');
   if (applicant.feeStatus === 'waived') throw new HttpError(409, 'fee is waived');
   if (applicant.feeStatus === 'paid') return 'paid';
 

@@ -69,6 +69,7 @@ h1, h2, h3 { color: var(--color-navy); }
 .landing__steps .anticon { color: var(--color-gold); font-size: 20px; }
 .landing__form { padding: 40px 24px; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 16px; }
 .landing__form > * { width: 100%; max-width: 560px; }
+.landing__form > .ant-btn-link { max-width: 560px; }
 .center-page { min-height: 100vh; display: grid; place-items: center; padding: 24px; }
 .center-page > * { width: 100%; max-width: 440px; }
 
@@ -77,3 +78,15 @@ h1, h2, h3 { color: var(--color-navy); }
   .landing__hero { padding: 32px 24px; }
   .shell__content { padding: 16px; }
 }
+
+/* Open examination card */
+.exam { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; }
+.exam h3 { margin: 0 0 4px; }
+.exam p { margin: 0; }
+
+/* Sign-in pages */
+.form-title { margin: 0 0 4px; font-size: 22px; }
+.form-title + p { margin: 0 0 20px; }
+.need { display: block; margin-bottom: 12px; }
+.need small { display: block; margin-left: 24px; color: var(--color-muted); }
+.landing__hero--staff { background: linear-gradient(160deg, #081a31, var(--color-navy)); }

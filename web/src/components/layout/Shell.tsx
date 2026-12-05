@@ -2,6 +2,7 @@ import {
   AppstoreOutlined,
   BarChartOutlined,
   FileDoneOutlined,
+  FormOutlined,
   HomeOutlined,
   IdcardOutlined,
   LogoutOutlined,
@@ -65,7 +66,8 @@ export const ApplicantShell = () => (
     loginPath="/"
     title="Applicant portal"
     items={[
-      { path: '/me', label: 'My application', icon: <HomeOutlined /> },
+      { path: '/me', label: 'My dashboard', icon: <HomeOutlined /> },
+      { path: '/me/apply', label: 'Apply for exam', icon: <FormOutlined /> },
       { path: '/me/admit-card', label: 'Admit card', icon: <IdcardOutlined /> },
       { path: '/me/result', label: 'My marks', icon: <BarChartOutlined /> },
     ]}

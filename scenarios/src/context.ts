@@ -61,18 +61,22 @@ export function createContext(seed: number) {
       (await send('GET', `${api}/admin/applications/${applicationNo}`, undefined, adminToken)).body,
     async apply(category = 'GEN'): Promise<Applicant> {
       const first = int(1, 28);
-      const res = await send('POST', `${api}/applications`, {
-        identityNumber: `${runId}${int(100000, 999999)}${applicants.length}`,
-        name: `Demo Applicant ${int(1, 9999)}`,
+      const account = await send('POST', `${api}/registrations`, {
+        aadhaarNumber: `${int(2, 9)}${int(10000, 99999)}${int(100000, 999999)}`,
+        name: 'Demo Applicant',
         dateOfBirth: `${int(1985, 2005)}-0${int(1, 9)}-1${int(0, 9)}`,
         phone: `9${int(100000000, 999999999)}`,
         password: 'scenario-password',
-        category,
-        districtPreferences: [first, first + 1, first + 2],
       });
+      // The seed repeats numbers between runs, so a taken one is simply replaced.
+      if (account.status === 409) return this.apply(category);
+      if (account.status !== 201) throw new Error(`register failed: ${account.status} ${JSON.stringify(account.body)}`);
+      const choices = { category, districtPreferences: [first, first + 1, first + 2] };
+      const res = await send('POST', `${api}/applications/me`, choices, account.body.token);
       if (res.status !== 201) throw new Error(`apply failed: ${res.status} ${JSON.stringify(res.body)}`);
-      applicants.push(res.body);
-      return res.body;
+      const applicant: Applicant = { ...account.body, ...res.body };
+      applicants.push(applicant);
+      return applicant;
     },
   };
 }

@@ -38,7 +38,7 @@ Open **http://localhost:8000** for the web pages.
 
 | Sign in | Details |
 |---|---|
-| Applicant | apply on the page, then use the application number and your password |
+| Applicant | register on the page (made-up Aadhaar number), then use the application number and your password |
 | Exam staff | `admin` / `admin-demo-password` |
 
 | Service | URL |
@@ -52,7 +52,7 @@ Open **http://localhost:8000** for the web pages.
 
 ### A walk through the pages
 
-1. **New application**, then **Pay ₹500**.
+1. **New user? Register**, then **Apply now**, then **Pay ₹500**.
 2. Staff, **Seats and admit cards**: choose real applications, **Run allocation**,
    **Make official**. People who apply after this get no seat yet.
 3. Applicant, **Admit card**: upload a photo, download the PDF.

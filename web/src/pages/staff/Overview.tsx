@@ -32,7 +32,7 @@ export function Overview() {
       <PageHeader title="Overview" subtitle="Live figures, refreshed every few seconds." />
       <StatCards
         items={[
-          { label: 'Applications', value: stats.byFeeStatus.reduce((n, s) => n + s.value, 0), icon: <TeamOutlined />, tone: 'navy' },
+          { label: 'Registered', value: stats.byFeeStatus.reduce((n, s) => n + s.value, 0), icon: <TeamOutlined />, tone: 'navy' },
           { label: 'Fee paid', value: count('paid'), icon: <CheckCircleOutlined />, tone: 'success' },
           { label: 'Fee waived', value: count('waived'), icon: <GiftOutlined /> },
           { label: 'Not paid yet', value: count('unpaid'), icon: <ClockCircleOutlined />, tone: 'warning' },
