@@ -1,11 +1,13 @@
 import express from 'express';
 import { eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { handleErrors, HttpError, requireRole, traceRequests, type Clock, type Db } from '@ph/shared';
+import { handleErrors, HttpError, requireRole, traceRequests } from '@ph/shared';
+import { cardRoutes, type CardDeps } from './card-routes';
 import { commitRun, requestRun, seedSynthetic, verifyRun } from './runs';
 import { allocationRuns } from './schema';
 
-export function createApi({ db, clock, tokenSecret }: { db: Db; clock: Clock; tokenSecret: string }) {
+export function createApi(deps: CardDeps) {
+  const { db, clock, tokenSecret } = deps;
   const app = express();
   app.use(traceRequests);
   app.use(express.json());
@@ -13,6 +15,9 @@ export function createApi({ db, clock, tokenSecret }: { db: Db; clock: Clock; to
     await db.execute(sql`select 1`);
     res.json({ ok: true });
   });
+
+  const cards = cardRoutes(deps);
+  app.use(cards.open);
 
   // Everything below is for exam staff.
   app.use('/admin', (req, _res, next) => {
@@ -52,6 +57,7 @@ export function createApi({ db, clock, tokenSecret }: { db: Db; clock: Clock; to
     res.json({ committed: true });
   });
 
+  app.use(cards.staff);
   app.use(handleErrors);
   return app;
 }

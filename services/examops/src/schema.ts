@@ -1,7 +1,9 @@
 import { sql } from 'drizzle-orm';
 import {
+  bigserial,
   boolean,
   check,
+  index,
   integer,
   pgTable,
   primaryKey,
@@ -77,5 +79,32 @@ export const assignments = pgTable(
     // ...and no seat beyond capacity. Together these make overfilling impossible.
     check('seat_exists', sql`${t.seatNo} between 1 and ${t.capacity}`),
     check('shift_exists', sql`${t.shift} between 1 and 3`),
+  ],
+);
+
+export const candidatePhotos = pgTable('candidate_photos', {
+  applicantId: uuid('applicant_id').primaryKey(),
+  objectKey: text('object_key').notNull(),
+  contentType: text('content_type').notNull(),
+});
+
+export const admitCards = pgTable(
+  'admit_cards',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    seq: bigserial('seq', { mode: 'number' }).notNull().unique(),
+    cohort: text('cohort').notNull(),
+    applicantId: uuid('applicant_id').notNull(),
+    runId: uuid('run_id').notNull(),
+    /** Goes up each time the card is replaced. */
+    version: integer('version').notNull().default(1),
+    status: text('status', { enum: ['pending', 'ready', 'revoked'] }).notNull().default('pending'),
+    objectKey: text('object_key'),
+  },
+  (t) => [
+    uniqueIndex('one_row_per_card_version').on(t.cohort, t.applicantId, t.version),
+    // A candidate can never hold two valid cards.
+    uniqueIndex('one_live_card_per_candidate').on(t.cohort, t.applicantId).where(sql`${t.status} <> 'revoked'`),
+    index('cards_pending').on(t.cohort, t.seq).where(sql`${t.status} = 'pending'`),
   ],
 );

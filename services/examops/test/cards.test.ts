@@ -1,0 +1,171 @@
+// Real Postgres and real object store.
+import { randomUUID } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { deflateSync as zlibSync } from 'node:zlib';
+import type { AddressInfo } from 'node:net';
+import { and, eq, sql } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  AdmitCardChunk,
+  AllocationCommitted,
+  createDb,
+  createEvent,
+  decodeEvent,
+  issueToken,
+  outbox,
+  runMigrations,
+  type Clock,
+} from '@ph/shared';
+import { createApi } from '../src/api';
+import { qrToken, renderChunk, renderPending, replacePhoto, requeuePending, startCards, type Cards } from '../src/cards';
+import { commitRun, executeRun, requestRun, seedCentres, seedSynthetic } from '../src/runs';
+import { admitCards } from '../src/schema';
+import { createStorage } from '../src/storage';
+
+const env = (name: string, fallback: string) => process.env[name] ?? fallback;
+const DB_URL = env('EXAMOPS_TEST_DATABASE_URL', 'postgres://examops_test:examops_test@localhost:55432/examops_test');
+const { db, close } = createDb(DB_URL);
+const storage = createStorage({
+  endpoint: env('S3_ENDPOINT', 'http://localhost:57070'),
+  accessKeyId: env('S3_ACCESS_KEY', 'pariksha'),
+  secretAccessKey: env('S3_SECRET_KEY', 'pariksha-local-secret'),
+  bucket: 'parikshahub-test',
+});
+const clock = { now: async () => new Date() } as Clock;
+const cards: Cards = { db, clock, storage, qrSecret: 'test-qr', publicUrl: 'http://example.test' };
+const COHORT = `load-cards-${randomUUID().slice(0, 8)}`;
+const SIZE = 450;
+
+const chunks = async () => {
+  const rows = await db.select().from(outbox).where(eq(outbox.type, AdmitCardChunk.type));
+  return rows.map((r) => decodeEvent(AdmitCardChunk, r.envelope)).filter((c) => c.cohort === COHORT);
+};
+const count = async (status: 'pending' | 'ready' | 'revoked') =>
+  (await db.select().from(admitCards).where(and(eq(admitCards.cohort, COHORT), eq(admitCards.status, status)))).length;
+
+beforeAll(async () => {
+  await runMigrations(DB_URL, fileURLToPath(new URL('../drizzle', import.meta.url)));
+  await db.execute(sql`truncate admit_cards, candidate_photos, candidates, allocation_runs, assignments, outbox, inbox`);
+  await storage.ensureBucket();
+  await seedCentres(db);
+  await seedSynthetic(db, COHORT, 3, 0, SIZE);
+  const runId = await requestRun(db, clock, COHORT);
+  await executeRun(db, runId);
+  await commitRun(db, clock, runId);
+
+  const event = createEvent(AllocationCommitted, { runId, cohort: COHORT }, new Date());
+  // Delivered twice at once: still one card row each and one set of chunks.
+  await Promise.all([startCards(cards, event, { runId, cohort: COHORT }), startCards(cards, event, { runId, cohort: COHORT })]);
+});
+afterAll(() => close());
+
+describe('scenario 4: a worker dies halfway through generation', () => {
+  it('finishes with no gaps and no duplicates', async () => {
+    const work = await chunks();
+    expect(work).toHaveLength(3);
+
+    // Die partway through the first chunk.
+    let rendered = 0;
+    const dies = renderChunk(cards, work[0]!, async () => {
+      if (++rendered >= 60) throw new Error('worker killed');
+    });
+    await expect(dies).rejects.toThrow('worker killed');
+    await new Promise((resolve) => setTimeout(resolve, 1000)); // let in-flight cards land
+    expect(await count('pending')).toBeGreaterThan(0);
+
+    // The broker redelivers every unfinished chunk, some of them twice.
+    for (const chunk of [...work, work[0]!]) await renderChunk(cards, chunk);
+
+    expect(await count('ready')).toBe(SIZE);
+    expect(await count('pending')).toBe(0);
+    expect(await storage.list(`cards/${COHORT}/`)).toHaveLength(SIZE);
+    expect(await requeuePending(cards, COHORT)).toBe(0);
+  });
+
+  it('writes a real PDF', async () => {
+    const [card] = await db.select().from(admitCards).where(eq(admitCards.cohort, COHORT)).limit(1);
+    expect((await storage.get(card!.objectKey!)).subarray(0, 5).toString()).toBe('%PDF-');
+  });
+});
+
+/** A 1x1 PNG built by hand, so the repository needs no image files. */
+function tinyPng() {
+  const crc = (buf: Buffer) => {
+    let c = ~0;
+    for (const byte of buf) {
+      c ^= byte;
+      for (let i = 0; i < 8; i++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1));
+    }
+    return ~c >>> 0;
+  };
+  const chunk = (type: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const out = Buffer.alloc(body.length + 8);
+    out.writeUInt32BE(data.length, 0);
+    body.copy(out, 4);
+    out.writeUInt32BE(crc(body), body.length + 4);
+    return out;
+  };
+  const header = Buffer.from([0, 0, 0, 1, 0, 0, 0, 1, 8, 2, 0, 0, 0]);
+  return Buffer.concat([
+    Buffer.from('89504e470d0a1a0a', 'hex'),
+    chunk('IHDR', header),
+    chunk('IDAT', zlibSync(Buffer.from([0, 200, 100, 50]))),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+describe('scenario 5: a photo changes after the card was made', () => {
+  it('revokes only that card and queues its next version as urgent', async () => {
+    // replacePhoto works on real applicants, so give one a card in the "live" cohort.
+    const [any] = await db.select().from(admitCards).where(eq(admitCards.cohort, COHORT)).limit(1);
+    const applicantId = any!.applicantId;
+    await db.execute(sql`
+      insert into candidates select 'live', applicant_id, application_no, name, date_of_birth, applied_at,
+        district1, district2, district3, needs_ground_floor, needs_scribe
+        from candidates where cohort = ${COHORT} and applicant_id = ${applicantId}`);
+    const [old] = await db.insert(admitCards).values({ cohort: 'live', applicantId, runId: any!.runId }).returning();
+    await renderPending(cards, old!.id);
+
+    const newId = await replacePhoto(cards, applicantId, tinyPng(), 'image/png');
+
+    const mine = await db.select().from(admitCards).where(eq(admitCards.cohort, 'live'));
+    expect(mine.map((c) => [c.version, c.status]).sort()).toEqual([[1, 'revoked'], [2, 'pending']]);
+    expect(await count('ready')).toBe(SIZE); // nobody else was touched
+    const urgent = await db.select().from(outbox).where(eq(outbox.type, 'admit-card.urgent-requested'));
+    expect(urgent.map((u) => (u.envelope.data as any).cardId)).toEqual([newId]);
+
+    // A late bulk delivery cannot bring the old card back.
+    expect(await renderPending(cards, old!.id)).toBe(false);
+    expect(await renderPending(cards, newId!)).toBe(true);
+  });
+});
+
+describe('what others can see of a card', () => {
+  it('shows a replaced card as invalid in its QR code, and gives each applicant only their own file', async () => {
+    const app = createApi({ ...cards, tokenSecret: 'test-token', allowFaults: false, redis: undefined as never });
+    const server = app.listen(0);
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    try {
+      const mine = await db.select().from(admitCards).where(eq(admitCards.cohort, 'live'));
+      const old = mine.find((c) => c.version === 1)!;
+      const current = mine.find((c) => c.version === 2)!;
+      const verify = async (token: string) => (await fetch(`${base}/verify/${token}`)).json() as Promise<any>;
+
+      expect(await verify(qrToken('test-qr', old.id))).toMatchObject({ valid: false });
+      expect(await verify(qrToken('test-qr', current.id))).toMatchObject({ valid: true, version: 2 });
+      expect(await verify(qrToken('wrong-secret', current.id))).toMatchObject({ valid: false });
+      expect(await verify('nonsense')).toMatchObject({ valid: false });
+
+      const download = (subject?: string) =>
+        fetch(`${base}/me/admit-card.pdf`, {
+          headers: subject ? { authorization: `Bearer ${issueToken('test-token', { role: 'applicant', subject })}` } : {},
+        });
+      expect((await download(current.applicantId)).status).toBe(200);
+      expect((await download(randomUUID())).status).toBe(404);
+      expect((await download()).status).toBe(401);
+    } finally {
+      server.close();
+    }
+  });
+});
