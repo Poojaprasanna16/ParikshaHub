@@ -1,9 +1,19 @@
 import { useState } from 'react';
 import { Admin } from './Admin';
 import { Applicant } from './Applicant';
+import { Verify } from './Verify';
 
 export function App() {
   const [view, setView] = useState<'applicant' | 'admin'>('applicant');
+  const verify = new URLSearchParams(location.search).get('verify');
+  if (verify) {
+    return (
+      <main>
+        <h1>ParikshaHub</h1>
+        <Verify token={verify} />
+      </main>
+    );
+  }
   return (
     <main>
       <h1>ParikshaHub</h1>
