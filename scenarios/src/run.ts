@@ -5,8 +5,11 @@ import { checkInvariants } from './invariants';
 import * as s01 from './s01-payment';
 import * as s02 from './s02-allocation';
 import * as s04 from './s04-admit-cards';
+import * as s07 from './s07-uploads';
+import * as s10 from './s10-revised-key';
+import * as s11 from './s11-crash';
 
-const scenarios: Record<string, { title: string; run: typeof s01.run }> = { '1': s01, '2': s02, '4': s04 };
+const scenarios: Record<string, { title: string; run: typeof s01.run }> = { '1': s01, '2': s02, '4': s04, '7': s07, '10': s10, '11': s11 };
 
 const { positionals, values } = parseArgs({ allowPositionals: true, options: { seed: { type: 'string' } } });
 const which = positionals[0] ?? 'all';

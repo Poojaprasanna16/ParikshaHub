@@ -47,7 +47,7 @@ export async function run(ctx: Context) {
   check(a.fingerprint === b.fingerprint, `second run is identical (${a.fingerprint})`);
   console.log(`  --  by preference rank (0 = outside all three): ${JSON.stringify(a.byPreference)}`);
 
-  const commit = await admin('POST', `/admin/allocation/runs/${first}/commit`);
+  const commit = await admin('POST', `/admin/allocation/runs/${first}/commit`, { releaseAdmitCards: false });
   check([200, 409].includes(commit.status), 'a run can be made official');
   check((await admin('POST', `/admin/allocation/runs/${second}/commit`)).status === 409, 'a second run cannot replace it');
 }
