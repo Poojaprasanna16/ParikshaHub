@@ -8,7 +8,8 @@ Exam platform for the (fictional) Saptagiri State Recruitment Board.
 |---|---|
 | Messaging foundation (outbox, inbox, retries, dead-letter, event versions) | built |
 | Applications and exam fee, gateway simulator | built (scenario 1) |
-| Allocation, admit cards, scanning, scoring, results, notifications | not built yet |
+| Seat allocation for 9 lakh applicants | built (scenario 2) |
+| Admit cards, scanning, scoring, results, notifications | not built yet |
 | Web interface, public deployment | not built yet |
 
 ## Run
@@ -18,7 +19,9 @@ Needs only a container runtime.
 ```sh
 docker compose up -d --build --wait         # start everything
 docker compose run --rm test                # type check and tests
-docker compose run --rm scenario 1 --seed 42  # a scenario against the running system
+docker compose run --rm scenario 1 --seed 42  # scenario 1 (payment)
+docker compose run --rm scenario 2 --seed 42  # scenario 2 (9 lakh; takes about 5 minutes)
+docker compose run --rm -e SCENARIO_APPLICANTS=50000 scenario 2   # quicker look
 docker compose up -d --scale payment-reconciler=3   # more copies of a worker
 docker compose kill payment-reconciler      # stop one component on its own
 docker compose --profile tools down -v      # stop and delete data
@@ -27,6 +30,7 @@ docker compose --profile tools down -v      # stop and delete data
 | Service | URL |
 |---|---|
 | Application API | http://localhost:8080 |
+| Exam operations API | http://localhost:8082 |
 | Gateway simulator | http://localhost:4001 |
 | RabbitMQ console (`pariksha` / `pariksha`) | http://localhost:15672 |
 
@@ -52,6 +56,11 @@ not say who is eligible.
 |---|---|
 | `packages/shared` | outbox, inbox, broker topology, retries, event versions, trace ID, clock, auth |
 | `services/application` | applications, fees, reconciler worker |
+| `services/examops` | centres, candidates, allocation and its worker |
 | `simulators/gateway` | payment gateway with failure switches |
 | `scenarios` | scenario runner and invariant checks |
 | `infra/` | database initialisation |
+
+## Documents
+
+- [Solution document](docs/solution.md)
