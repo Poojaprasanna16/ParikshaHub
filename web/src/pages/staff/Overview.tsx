@@ -3,6 +3,7 @@ import { BarsChart, DonutChart, type Slice } from '../../components/charts';
 import { Alert, Col, DataTable, NameCell, PageHeader, Row, SectionCard, Spin, StatCards, StatusTag, Tag } from '../../components/ui';
 import { useLoad } from '../../lib/hooks';
 import { examLabel, groupLabel } from '../../lib/labels';
+import { useNavigate } from 'react-router-dom';
 import { can } from '../../lib/session';
 import { when } from '../../lib/settings';
 import { staff } from './data';
@@ -16,6 +17,7 @@ interface Stats {
 }
 
 export function Overview() {
+  const navigate = useNavigate();
   const { data, error } = useLoad(
     async () => {
       const [stats, runs, exams] = await Promise.all([
@@ -61,11 +63,12 @@ export function Overview() {
         </Col>
       </Row>
       {runs && (
-      <SectionCard title="Recent seat allocation runs">
+      <SectionCard title="Recent seat allocation runs" extra={<span className="muted">Click a row to see the people in that group</span>}>
         <DataTable
           rowKey="id"
           dataSource={runs}
           pagination={{ pageSize: 5 }}
+          onRow={(r: any) => ({ onClick: () => navigate(`/staff/runs/${r.id}`), style: { cursor: 'pointer' } })}
           columns={[
             { title: 'Applicant group', dataIndex: 'cohort', render: (id: string) => <NameCell {...groupLabel(id)} /> },
             { title: 'People in group', dataIndex: 'candidates', render: (n: number) => n.toLocaleString('en-IN') },
