@@ -107,11 +107,7 @@ const CELL = 4;
 /** What the machine could read from a stored scan: the answers, and which questions it was unsure about (a half-dark bubble). */
 async function machineReading(examId: string, sha256: string) {
   const bytes = new Uint8Array(await (await fetch(await imageUrl(`/evaluation/admin/exams/${examId}/images/${sha256}/file`, 'staff'))).arrayBuffer());
-  const header = /^P5
-# sheet (\S+) ([123])
-(\d+) (\d+)
-255
-/.exec(new TextDecoder('latin1').decode(bytes.subarray(0, 100)));
+  const header = /^P5\n# sheet (\S+) ([123])\n(\d+) (\d+)\n255\n/.exec(new TextDecoder('latin1').decode(bytes.subarray(0, 100)));
   if (!header) return undefined;
   const pixels = bytes.subarray(header[0].length);
   let answers = '';
