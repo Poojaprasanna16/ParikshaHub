@@ -8,6 +8,7 @@ import {
   createEvent,
   enqueue,
   handleOnce,
+  HttpError,
   log,
   sign,
   type Clock,
@@ -17,7 +18,7 @@ import {
   type Tx,
 } from '@ph/shared';
 import { renderCard } from './card-pdf';
-import { admitCards, assignments, candidatePhotos, candidates, centres } from './schema';
+import { admitCards, allocationRuns, assignments, candidatePhotos, candidates, centres } from './schema';
 
 export const CHUNK_SIZE = 200;
 const PARALLEL = 8;
@@ -173,5 +174,42 @@ export async function replacePhoto(cards: Cards, applicantId: string, photo: Buf
       .returning();
     await enqueue(tx, createEvent(AdmitCardUrgent, { cardId: next!.id }, now));
     return next!.id;
+  });
+}
+
+/** Trial cards live in their own group, so they can never be mistaken for real ones. */
+export const TRIAL = 'preview';
+
+export async function discardTrialCards(db: Db | Tx) {
+  await db.delete(admitCards).where(eq(admitCards.cohort, TRIAL));
+  await db.delete(candidates).where(eq(candidates.cohort, TRIAL));
+}
+
+/**
+ * Makes cards from a trial run, for staff to look at. Nobody else can see them,
+ * their QR code says they are not valid, and they can be thrown away.
+ */
+export async function startTrialCards(cards: Cards, runId: string) {
+  const now = await cards.clock.now();
+  return cards.db.transaction(async (tx) => {
+    const [run] = await tx.select().from(allocationRuns).where(eq(allocationRuns.id, runId)).for('update');
+    if (!run) throw new HttpError(404, 'no such run');
+    if (run.status !== 'done') throw new HttpError(409, `run is ${run.status}`);
+    if (run.committed) throw new HttpError(409, 'this seating is already final');
+
+    await discardTrialCards(tx);
+    // Rendering joins on the candidate's group, so the trial group gets its own copy.
+    await tx.execute(sql`
+      insert into candidates (cohort, applicant_id, application_no, name, date_of_birth, applied_at,
+                              district1, district2, district3, needs_ground_floor, needs_scribe)
+      select ${TRIAL}, applicant_id, application_no, name, date_of_birth, applied_at,
+             district1, district2, district3, needs_ground_floor, needs_scribe
+        from candidates where cohort = ${run.cohort}`);
+    await tx.execute(sql`
+      insert into admit_cards (cohort, applicant_id, run_id)
+      select ${TRIAL}, applicant_id, run_id from assignments where run_id = ${runId}
+      order by centre_id, shift, seat_no`);
+    await tx.execute(sql`analyze admit_cards`);
+    return enqueueChunks(tx, TRIAL, now);
   });
 }

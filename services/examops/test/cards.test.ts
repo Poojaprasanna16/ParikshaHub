@@ -18,7 +18,7 @@ import {
   type Clock,
 } from '@ph/shared';
 import { createApi } from '../src/api';
-import { qrToken, renderChunk, renderPending, replacePhoto, requeuePending, startCards, type Cards } from '../src/cards';
+import { discardTrialCards, qrToken, renderChunk, renderPending, replacePhoto, requeuePending, startCards, startTrialCards, TRIAL, type Cards } from '../src/cards';
 import { commitRun, executeRun, requestRun, seedCentres, seedSynthetic } from '../src/runs';
 import { admitCards } from '../src/schema';
 
@@ -143,7 +143,7 @@ describe('scenario 5: a photo changes after the card was made', () => {
 
 describe('what others can see of a card', () => {
   it('shows a replaced card as invalid in its QR code, and gives each applicant only their own file', async () => {
-    const app = createApi({ ...cards, tokenSecret: 'test-token', allowFaults: false, redis: undefined as never });
+    const app = createApi({ ...cards, tokenSecret: 'test-token', allowFaults: false, redis: undefined as never, windowClosed: async () => true });
     const server = app.listen(0);
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     try {
@@ -190,5 +190,52 @@ describe('what others can see of a card', () => {
     } finally {
       server.close();
     }
+  });
+});
+
+describe('trial admit cards', () => {
+  const GROUP = `load-trial-${randomUUID().slice(0, 8)}`;
+
+  it('are made for staff to look at, cannot be verified, and can be thrown away', async () => {
+    await seedSynthetic(db, GROUP, 9, 0, 30);
+    const runId = await requestRun(db, clock, GROUP);
+    await executeRun(db, runId);
+    const before = (await db.select().from(admitCards).where(eq(admitCards.cohort, COHORT))).length;
+
+    expect(await startTrialCards(cards, runId)).toBe(1);
+    // Starting again replaces the trial instead of doubling it.
+    expect(await startTrialCards(cards, runId)).toBe(1);
+    const work = (await db.select().from(outbox).where(eq(outbox.type, AdmitCardChunk.type)))
+      .map((r) => decodeEvent(AdmitCardChunk, r.envelope))
+      .filter((c) => c.cohort === TRIAL);
+    for (const chunk of work) await renderChunk(cards, chunk);
+
+    const made = await db.select().from(admitCards).where(eq(admitCards.cohort, TRIAL));
+    expect(made).toHaveLength(30);
+    expect(made.every((c) => c.status === 'ready')).toBe(true);
+
+    const app = createApi({ ...cards, tokenSecret: 'test-token', allowFaults: false, redis: undefined as never, windowClosed: async () => false });
+    const server = app.listen(0);
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const staff = { authorization: `Bearer ${issueToken('test-token', { role: 'admin', subject: 'a' })}` };
+    try {
+      const verified = await (await fetch(`${base}/verify/${qrToken('test-qr', made[0]!.id)}`)).json();
+      expect(verified).toMatchObject({ valid: false, reason: expect.stringContaining('trial') });
+      expect((await fetch(`${base}/admin/admit-cards/preview/sample.pdf`, { headers: staff })).status).toBe(200);
+
+      // Real applicants' cards wait for the window; made-up groups do not.
+      const live = await requestRun(db, clock, 'live');
+      await executeRun(db, live);
+      for (const path of ['commit', 'trial-cards']) {
+        const res = await fetch(`${base}/admin/allocation/runs/${live}/${path}`, { method: 'POST', headers: { ...staff, 'content-type': 'application/json' }, body: '{}' });
+        expect(res.status).toBe(409);
+      }
+    } finally {
+      server.close();
+    }
+
+    await discardTrialCards(db);
+    expect(await db.select().from(admitCards).where(eq(admitCards.cohort, TRIAL))).toHaveLength(0);
+    expect((await db.select().from(admitCards).where(eq(admitCards.cohort, COHORT))).length).toBe(before);
   });
 });

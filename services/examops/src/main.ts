@@ -13,12 +13,14 @@ import { startCards } from './cards';
 import { createApi } from './api';
 import { onApplicationConfirmed } from './runs';
 import { setup } from './setup';
+import { httpWindowClosed } from './window';
 
 const deps = await setup();
 const server = createApi({
   ...deps,
   tokenSecret: requireEnv('TOKEN_SECRET'),
   allowFaults: process.env.ALLOW_FAULTS === 'true',
+  windowClosed: httpWindowClosed(requireEnv('APPLICATION_URL')),
 }).listen(3000, () =>
   log.info('examops service listening on 3000'),
 );

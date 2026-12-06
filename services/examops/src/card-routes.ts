@@ -4,13 +4,15 @@ import PDFDocument from 'pdfkit';
 import type { Redis } from 'ioredis';
 import { HttpError, permit, requireRole, verifySignature } from '@ph/shared';
 import { SHIFT_TIMES } from './card-pdf';
-import { replacePhoto, requeuePending, type Cards } from './cards';
+import { discardTrialCards, replacePhoto, requeuePending, TRIAL, type Cards } from './cards';
 import { admitCards, allocationRuns, assignments, candidates, centres } from './schema';
 
 export interface CardDeps extends Cards {
   redis: Redis;
   tokenSecret: string;
   allowFaults: boolean;
+  /** True once the application window has closed. */
+  windowClosed: () => Promise<boolean>;
 }
 
 export const CRASH_KEY = 'fault:admit-card-crash-after';
@@ -94,6 +96,7 @@ export function cardRoutes(deps: CardDeps) {
       .innerJoin(assignments, and(eq(assignments.runId, admitCards.runId), eq(assignments.applicantId, admitCards.applicantId)))
       .where(eq(admitCards.id, cardId));
     if (!row) return void res.json({ valid: false, reason: 'not a card we issued' });
+    if (row.admit_cards.cohort === TRIAL) return void res.json({ valid: false, reason: 'trial card, not valid for the exam' });
     if (row.admit_cards.status === 'revoked') return void res.json({ valid: false, reason: 'this card has been replaced or withdrawn' });
     res.json({
       valid: true,
@@ -126,6 +129,23 @@ export function cardRoutes(deps: CardDeps) {
           select applicant_id from admit_cards where cohort = ${cohort} and status <> 'revoked') x`)
     ).rows[0]!;
     res.json({ ...counts, missing: missing.n, crashes: Number((await redis.get(CRASH_COUNT_KEY)) ?? 0) });
+  });
+
+  /** One trial card, so staff can see what candidates will get. */
+  staff.get('/admin/admit-cards/preview/sample.pdf', seats, async (_req, res) => {
+    const [card] = await db
+      .select()
+      .from(admitCards)
+      .where(and(eq(admitCards.cohort, TRIAL), eq(admitCards.status, 'ready')))
+      .orderBy(admitCards.seq)
+      .limit(1);
+    if (!card) throw new HttpError(404, 'no trial card is ready yet');
+    res.type('application/pdf').send(await storage.get(card.objectKey!));
+  });
+
+  staff.post('/admin/admit-cards/preview/discard', seats, async (_req, res) => {
+    await discardTrialCards(db);
+    res.json({ discarded: true });
   });
 
   /** Slower check: how many ready cards really have a file. */

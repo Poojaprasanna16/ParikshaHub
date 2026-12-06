@@ -108,6 +108,13 @@ apply or start a payment. Signing in, admit cards and a payment already started
 be run after it, but the system only warns: examops and application have separate
 databases, so examops cannot check the date.
 
+**18. Admit cards wait for the last date.** For real applicants the seating service
+asks the application service whether the window has closed, and refuses to make
+cards, trial or final, until it has. If it cannot find out, it refuses. Made-up
+test groups are exempt. Trial cards sit in their own group, are visible to staff
+only, say "not valid" when their QR code is checked, and can be discarded; their
+PDF files stay in storage unreferenced, as the storage layer has no delete.
+
 ## Known limitations
 
 - The evaluation service does not check sheets against the list of seated
@@ -126,9 +133,9 @@ databases, so examops cannot check the date.
 - Bulk card runs queue one behind another: a second cohort waits for the first.
   Urgent single cards do not wait.
 
-- Applications confirmed after a run is committed get no seat yet. A closing date
-  prevents this if staff allocate after it, but nothing forces them to. Invariant 3
-  is broken for them until incremental allocation exists.
+- Applications confirmed after a run is committed get no seat yet. The closing date
+  prevents this because seating cannot be made final until it has passed; payments
+  already started before it can still confirm later, which is a small gap.
 - No application closing date.
 - Nobody verifies identity or phone number; there is no password reset.
 - Killing the allocation worker mid-run has not been tested live.

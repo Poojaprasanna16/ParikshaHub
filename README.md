@@ -56,7 +56,9 @@ Open **http://localhost:8000** for the web pages.
 1. **New user? Register**, then **Apply now**, then **Pay ₹500**.
 2. Administrator, **Application window**: set the closing date. Then staff, **Seats and admit cards**: choose real applications, **Run allocation**,
    **Make official**. People who apply after this get no seat yet.
-3. Applicant, **Admit card**: upload a photo, download the PDF.
+3. Optional: **Generate trial admit cards**, look at a sample, **Discard** them.
+   Then **Make final**. Both need the last date to have passed.
+   Applicant, **Admit card**: upload a photo, download the PDF.
 4. Staff, **Scanning and marks**, exam `live`: **Scan sheets**, **Provisional key**,
    resolve what needs a person, **Revised final key**, **Publish marks**.
 5. Applicant, **My marks**.

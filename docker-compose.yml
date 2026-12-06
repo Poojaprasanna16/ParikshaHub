@@ -25,6 +25,7 @@ x-examops-env: &examops-env
   S3_SECRET_KEY: pariksha-local-secret
   QR_SECRET: ${QR_SECRET:-local-qr-secret}
   PUBLIC_WEB_URL: ${PUBLIC_WEB_URL:-http://localhost:8000}
+  APPLICATION_URL: http://application:3000
   ALLOW_FAULTS: "true"
   DATABASE_URL: postgres://examops:examops@postgres:5432/examops
   RABBITMQ_URL: amqp://pariksha:pariksha@rabbitmq:5672
