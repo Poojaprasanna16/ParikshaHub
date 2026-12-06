@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { handleErrors, HttpError, permit, traceRequests } from '@ph/shared';
 import { SHIFT_TIMES } from './card-pdf';
 import { cardRoutes, type CardDeps } from './card-routes';
+import { startTrialCards } from './cards';
 import { commitRun, requestRun, seedSynthetic, verifyRun } from './runs';
 import { allocationRuns } from './schema';
 
@@ -40,6 +41,14 @@ export function createApi(deps: CardDeps) {
   });
 
   const runId = (value: unknown) => z.uuid().parse(value);
+
+  /** Real applicants only: made-up test groups need no waiting. */
+  async function needClosedWindow(id: string) {
+    const [run] = await db.select().from(allocationRuns).where(eq(allocationRuns.id, id));
+    if (run?.cohort === 'live' && !(await deps.windowClosed())) {
+      throw new HttpError(409, 'applications are still open: set the last date and wait for it to pass');
+    }
+  }
 
   app.get('/admin/allocation/runs', seats, async (_req, res) => {
     const rows = await db.execute(sql`
@@ -121,8 +130,14 @@ export function createApi(deps: CardDeps) {
     res.json(await verifyRun(db, runId(req.params.id)));
   });
 
+  app.post('/admin/allocation/runs/:id/trial-cards', seats, async (req, res) => {
+    await needClosedWindow(runId(req.params.id));
+    res.status(202).json({ chunks: await startTrialCards(deps, runId(req.params.id)) });
+  });
+
   app.post('/admin/allocation/runs/:id/commit', seats, async (req, res) => {
     const options = z.object({ releaseAdmitCards: z.boolean().optional() }).parse(req.body ?? {});
+    await needClosedWindow(runId(req.params.id));
     await commitRun(db, clock, runId(req.params.id), options);
     res.json({ committed: true });
   });
