@@ -7,7 +7,7 @@ notifications. Built for the (fictional) Saptagiri State Recruitment Board, arou
 
 - **Run it:** `docker compose up -d --build --wait`, then open http://localhost:8000 (see [Run](#run)).
 - **Deployment:** runs locally with Docker only; the organisers confirmed no public URL is needed.
-- **Walkthrough video:** _link added at submission_ (script: [docs/video-script.md](docs/video-script.md)).
+- **Walkthrough video:** _link added at submission_.
 - **What is built and what is not, scenario by scenario:** [docs/solution.md](docs/solution.md).
 
 ## Tech stack
@@ -43,7 +43,6 @@ stopped. Full diagram, decision records and the conflicts found in the brief: [d
 | [docs/events.md](docs/events.md) | every event and queue: shapes, versions, producers, consumers, retries; how a department verifies a notice |
 | [docs/openapi.yaml](docs/openapi.yaml) | OpenAPI for every public, staff and department endpoint |
 | [docs/operations.md](docs/operations.md) | admit-card release and result day, measured numbers, what scales and breaks first, monitoring, cost |
-| [docs/video-script.md](docs/video-script.md) | script for the walkthrough video |
 
 ## Run
 
