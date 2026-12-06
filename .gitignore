@@ -1,8 +1,7 @@
 node_modules/
 dist/
 coverage/
-.env
-.env.*
+.env.local
 *.log
 # The assessment brief is not ours to publish.
 *assessment*.pdf

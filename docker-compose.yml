@@ -27,14 +27,14 @@ x-examops-env: &examops-env
   PUBLIC_WEB_URL: ${PUBLIC_WEB_URL:-http://localhost:8000}
   APPLICATION_URL: http://application:3000
   ALLOW_FAULTS: "true"
-  DATABASE_URL: postgres://examops:examops@postgres:5432/examops
+  DATABASE_URL: postgres://${DB_PREFIX:-parikshahub}_examops:${EXAMOPS_DB_PASSWORD:-pariksha-examops-local}@postgres:5432/${DB_PREFIX:-parikshahub}_examops
   RABBITMQ_URL: amqp://pariksha:pariksha@rabbitmq:5672
   REDIS_URL: redis://redis:6379
   TOKEN_SECRET: ${TOKEN_SECRET:-local-token-secret}
   ALLOW_TIME_TRAVEL: "true"
 
 x-evaluation-env: &evaluation-env
-  DATABASE_URL: postgres://evaluation:evaluation@postgres:5432/evaluation
+  DATABASE_URL: postgres://${DB_PREFIX:-parikshahub}_evaluation:${EVALUATION_DB_PASSWORD:-pariksha-evaluation-local}@postgres:5432/${DB_PREFIX:-parikshahub}_evaluation
   RABBITMQ_URL: amqp://pariksha:pariksha@rabbitmq:5672
   REDIS_URL: redis://redis:6379
   TOKEN_SECRET: ${TOKEN_SECRET:-local-token-secret}
@@ -45,7 +45,7 @@ x-evaluation-env: &evaluation-env
   ALLOW_FAULTS: "true"
 
 x-results-env: &results-env
-  DATABASE_URL: postgres://results:results@postgres:5432/results
+  DATABASE_URL: postgres://${DB_PREFIX:-parikshahub}_results:${RESULTS_DB_PASSWORD:-pariksha-results-local}@postgres:5432/${DB_PREFIX:-parikshahub}_results
   RABBITMQ_URL: amqp://pariksha:pariksha@rabbitmq:5672
   REDIS_URL: redis://redis:6379
   TOKEN_SECRET: ${TOKEN_SECRET:-local-token-secret}
@@ -53,7 +53,7 @@ x-results-env: &results-env
   ALLOW_FAULTS: "true"
 
 x-notification-env: &notification-env
-  DATABASE_URL: postgres://notification:notification@postgres:5432/notification
+  DATABASE_URL: postgres://${DB_PREFIX:-parikshahub}_notification:${NOTIFICATION_DB_PASSWORD:-pariksha-notification-local}@postgres:5432/${DB_PREFIX:-parikshahub}_notification
   RABBITMQ_URL: amqp://pariksha:pariksha@rabbitmq:5672
   REDIS_URL: redis://redis:6379
   TOKEN_SECRET: ${TOKEN_SECRET:-local-token-secret}
@@ -66,7 +66,7 @@ x-notification-env: &notification-env
   ALLOW_TIME_TRAVEL: "true"
 
 x-application-env: &application-env
-  DATABASE_URL: postgres://application:application@postgres:5432/application
+  DATABASE_URL: postgres://${DB_PREFIX:-parikshahub}_application:${APPLICATION_DB_PASSWORD:-pariksha-application-local}@postgres:5432/${DB_PREFIX:-parikshahub}_application
   RABBITMQ_URL: amqp://pariksha:pariksha@rabbitmq:5672
   REDIS_URL: redis://redis:6379
   GATEWAY_URL: http://gateway-sim:4000
@@ -81,10 +81,17 @@ services:
   postgres:
     image: postgres:17-alpine
     environment:
-      POSTGRES_PASSWORD: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pariksha-postgres-local}
+      DB_PREFIX: ${DB_PREFIX:-parikshahub}
+      APPLICATION_DB_PASSWORD: ${APPLICATION_DB_PASSWORD:-pariksha-application-local}
+      EXAMOPS_DB_PASSWORD: ${EXAMOPS_DB_PASSWORD:-pariksha-examops-local}
+      EVALUATION_DB_PASSWORD: ${EVALUATION_DB_PASSWORD:-pariksha-evaluation-local}
+      RESULTS_DB_PASSWORD: ${RESULTS_DB_PASSWORD:-pariksha-results-local}
+      NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:-pariksha-notification-local}
+      SHARED_TEST_DB_PASSWORD: ${SHARED_TEST_DB_PASSWORD:-pariksha-shared_test-local}
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - ./infra/postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
     ports: ["55432:5432"]
     healthcheck:
       # -h forces TCP: the temporary server that runs init.sql does not listen on it.
@@ -344,14 +351,14 @@ services:
     restart: "no"
     command: ["sh", "-c", "npm run typecheck && npm test"]
     environment:
-      TEST_DATABASE_URL: postgres://shared_test:shared_test@postgres:5432/shared_test
-      APPLICATION_TEST_DATABASE_URL: postgres://application_test:application_test@postgres:5432/application_test
-      EXAMOPS_TEST_DATABASE_URL: postgres://examops_test:examops_test@postgres:5432/examops_test
+      TEST_DATABASE_URL: postgres://${DB_PREFIX:-parikshahub}_shared_test:${SHARED_TEST_DB_PASSWORD:-pariksha-shared_test-local}@postgres:5432/${DB_PREFIX:-parikshahub}_shared_test
+      APPLICATION_TEST_DATABASE_URL: postgres://${DB_PREFIX:-parikshahub}_application_test:${APPLICATION_DB_PASSWORD:-pariksha-application-local}@postgres:5432/${DB_PREFIX:-parikshahub}_application_test
+      EXAMOPS_TEST_DATABASE_URL: postgres://${DB_PREFIX:-parikshahub}_examops_test:${EXAMOPS_DB_PASSWORD:-pariksha-examops-local}@postgres:5432/${DB_PREFIX:-parikshahub}_examops_test
       RABBITMQ_URL: amqp://pariksha:pariksha@rabbitmq:5672
       REDIS_URL: redis://redis:6379
-      EVALUATION_TEST_DATABASE_URL: postgres://evaluation_test:evaluation_test@postgres:5432/evaluation_test
-      RESULTS_TEST_DATABASE_URL: postgres://results_test:results_test@postgres:5432/results_test
-      NOTIFICATION_TEST_DATABASE_URL: postgres://notification_test:notification_test@postgres:5432/notification_test
+      EVALUATION_TEST_DATABASE_URL: postgres://${DB_PREFIX:-parikshahub}_evaluation_test:${EVALUATION_DB_PASSWORD:-pariksha-evaluation-local}@postgres:5432/${DB_PREFIX:-parikshahub}_evaluation_test
+      RESULTS_TEST_DATABASE_URL: postgres://${DB_PREFIX:-parikshahub}_results_test:${RESULTS_DB_PASSWORD:-pariksha-results-local}@postgres:5432/${DB_PREFIX:-parikshahub}_results_test
+      NOTIFICATION_TEST_DATABASE_URL: postgres://${DB_PREFIX:-parikshahub}_notification_test:${NOTIFICATION_DB_PASSWORD:-pariksha-notification-local}@postgres:5432/${DB_PREFIX:-parikshahub}_notification_test
       S3_ENDPOINT: http://objects:7070
       S3_ACCESS_KEY: pariksha
       S3_SECRET_KEY: pariksha-local-secret

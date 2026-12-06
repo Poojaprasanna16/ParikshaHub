@@ -8,7 +8,7 @@ import { departmentKey, deliverDepartmentNotices, planDepartmentNotices } from '
 import { applyReady, applyRows } from '../src/dispatch';
 import { departmentNotices } from '../src/schema';
 
-const URL_ = process.env.NOTIFICATION_TEST_DATABASE_URL ?? 'postgres://notification_test:notification_test@localhost:55432/notification_test';
+const URL_ = process.env.NOTIFICATION_TEST_DATABASE_URL ?? 'postgres://parikshahub_notification_test:pariksha-notification-local@localhost:55432/parikshahub_notification_test';
 const { db, close } = createDb(URL_);
 let now = new Date('2026-03-01T10:00:00Z');
 const clock = { now: async () => now } as Clock;

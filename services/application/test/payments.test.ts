@@ -14,7 +14,7 @@ import { applyResult, processRefunds, reconcileOrders, type Deps } from '../src/
 
 const DB_URL =
   process.env.APPLICATION_TEST_DATABASE_URL ??
-  'postgres://application_test:application_test@localhost:55432/application_test';
+  'postgres://parikshahub_application_test:pariksha-application-local@localhost:55432/parikshahub_application_test';
 const REDIS_URL = process.env.REDIS_URL ?? 'redis://localhost:56379';
 const run = randomUUID().slice(0, 8);
 const callbackSecret = 'test-callback';

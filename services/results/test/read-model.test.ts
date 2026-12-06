@@ -8,7 +8,7 @@ import { applyReady, applyRows, forgetPointer, lookup } from '../src/read-model'
 import { applicants } from '../src/schema';
 
 const env = (name: string, fallback: string) => process.env[name] ?? fallback;
-const URL_ = env('RESULTS_TEST_DATABASE_URL', 'postgres://results_test:results_test@localhost:55432/results_test');
+const URL_ = env('RESULTS_TEST_DATABASE_URL', 'postgres://parikshahub_results_test:pariksha-results-local@localhost:55432/parikshahub_results_test');
 const { db, close } = createDb(URL_);
 const redis = new Redis(env('REDIS_URL', 'redis://localhost:56379'), { maxRetriesPerRequest: 1 });
 let now = new Date('2026-03-01T09:00:00Z');
