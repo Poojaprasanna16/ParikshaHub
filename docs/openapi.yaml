@@ -225,7 +225,7 @@ paths:
 
   # ---------- vendors simulator (4003, test only; its GET /admin/stats is not listed because the path is shared with the application service; the SMS and WhatsApp endpoints are called by the notification worker only) ----------
   /email/send: { post: { summary: Email vendor (called by the notification worker; idempotent by key), tags: [departments], responses: { '202': { description: Accepted } } } }
-  /mail: { get: { summary: Test only, mails the simulator received, newest first. Optional ?to=address, tags: [test], responses: { '200': { description: Mails } } } }
+  /mail: { get: { summary: "Test only, mails the simulator received, newest first. Optional query: to=address", tags: [test], responses: { '200': { description: Mails } } } }
   /admin/switches: { post: { summary: Test only, set vendor fault switches, tags: [test], responses: { '200': { $ref: '#/components/responses/Ok' } } } }
   /admin/reset: { post: { summary: Test only, reset vendor state, tags: [test], responses: { '200': { $ref: '#/components/responses/Ok' } } } }
   /admin/departments/down: { post: { summary: Test only, make a department refuse notices, tags: [test], responses: { '200': { $ref: '#/components/responses/Ok' } } } }
