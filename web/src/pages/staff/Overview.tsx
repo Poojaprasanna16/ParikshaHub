@@ -1,99 +1,70 @@
-import { CheckCircleOutlined, ClockCircleOutlined, GiftOutlined, TeamOutlined } from '@ant-design/icons';
-import { BarsChart, DonutChart, type Slice } from '../../components/charts';
-import { Alert, Col, DataTable, NameCell, PageHeader, Row, SectionCard, Spin, StatCards, StatusTag, Tag } from '../../components/ui';
-import { useLoad } from '../../lib/hooks';
-import { examLabel, groupLabel } from '../../lib/labels';
+import { CheckCircleOutlined, ClockCircleOutlined, FormOutlined, TeamOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
-import { can } from '../../lib/session';
-import { when } from '../../lib/settings';
+import { BarsChart, DonutChart, type Slice } from '../../components/charts';
+import { Alert, Button, Col, PageHeader, Row, SectionCard, Spin, StatCards, Steps } from '../../components/ui';
+import { useLoad } from '../../lib/hooks';
 import { staff } from './data';
-
-const FEE_NAMES: Record<string, string> = { not_applied: 'Not applied', unpaid: 'Unpaid', paid: 'Paid', waived: 'Waived' };
 
 interface Stats {
   byFeeStatus: Slice[];
   byCategory: Slice[];
-  daily: { day: string; value: number }[];
 }
+
+const FEE_NAMES: Record<string, string> = { not_applied: 'Not applied yet', unpaid: 'Not paid yet', paid: 'Paid', waived: 'Fee waived' };
 
 export function Overview() {
   const navigate = useNavigate();
-  const { data, error } = useLoad(
-    async () => {
-      const [stats, runs, exams] = await Promise.all([
-        staff<Stats>('/application/admin/stats'),
-        can('seats.manage') ? staff<any[]>('/examops/admin/allocation/runs') : undefined,
-        can('marks.view') ? staff<any[]>('/evaluation/admin/exams') : undefined,
-      ]);
-      return { stats, runs, exams };
-    },
-    [],
-    5000,
-  );
-  if (!data) return error ? <Alert type="error" title={error} /> : <Spin />;
-  const { stats, runs, exams } = data;
+  const { data: stats, error } = useLoad(() => staff<Stats>('/application/admin/stats'), [], 5000);
+  if (!stats) return error ? <Alert type="error" title={error} /> : <Spin />;
+
   const count = (name: string) => stats.byFeeStatus.find((s) => s.name === name)?.value ?? 0;
+  const registered = stats.byFeeStatus.reduce((n, s) => n + s.value, 0);
+
+  // The order the work is done in. Each step opens its page.
+  const steps: [string, string, string][] = [
+    ['Set the last date for applications', 'Application window', '/staff/settings'],
+    ['Check who has applied and paid', 'Applications', '/staff/applications'],
+    ['Give every candidate a centre, shift and seat', 'Seats and admit cards', '/staff/allocation'],
+    ['Scan answer sheets, then publish the marks', 'Scanning and marks', '/staff/exams'],
+  ];
 
   return (
     <div className="stack">
-      <PageHeader title="Overview" subtitle="Live figures, refreshed every few seconds." />
+      <PageHeader title="Overview" subtitle="Where things stand now. This page updates by itself." />
       <StatCards
         items={[
-          { label: 'Registered', value: stats.byFeeStatus.reduce((n, s) => n + s.value, 0), icon: <TeamOutlined />, tone: 'navy' },
-          { label: 'Fee paid', value: count('paid'), icon: <CheckCircleOutlined />, tone: 'success' },
-          { label: 'Fee waived', value: count('waived'), icon: <GiftOutlined /> },
-          { label: 'Not paid yet', value: count('unpaid'), icon: <ClockCircleOutlined />, tone: 'warning' },
+          { label: 'Registered', value: registered, icon: <TeamOutlined />, tone: 'navy' },
+          { label: 'Applied for the exam', value: registered - count('not_applied'), icon: <FormOutlined /> },
+          { label: 'Fee settled', value: count('paid') + count('waived'), icon: <CheckCircleOutlined />, tone: 'success' },
+          { label: 'Waiting to pay', value: count('unpaid'), icon: <ClockCircleOutlined />, tone: 'warning' },
         ]}
       />
+      <SectionCard title="What to do, in order">
+        <Steps
+          direction="vertical"
+          current={-1}
+          items={steps.map(([title, page, path], i) => ({
+            title: `${i + 1}. ${title}`,
+            description: (
+              <Button type="link" style={{ padding: 0 }} onClick={() => navigate(path)}>
+                Open {page}
+              </Button>
+            ),
+          }))}
+        />
+      </SectionCard>
       <Row gutter={[16, 16]}>
-        <Col xs={24} lg={8}>
+        <Col xs={24} lg={12}>
           <SectionCard title="Fee status">
             <DonutChart data={stats.byFeeStatus.map((s) => ({ ...s, name: FEE_NAMES[s.name] ?? s.name }))} />
           </SectionCard>
         </Col>
-        <Col xs={24} lg={8}>
-          <SectionCard title="By category">
+        <Col xs={24} lg={12}>
+          <SectionCard title="Applicants by category">
             <BarsChart data={stats.byCategory} x="name" series={[{ key: 'value', label: 'Applicants' }]} height={260} />
           </SectionCard>
         </Col>
-        <Col xs={24} lg={8}>
-          <SectionCard title="Applications per day">
-            <BarsChart data={stats.daily} x="day" series={[{ key: 'value', label: 'Applications' }]} height={260} />
-          </SectionCard>
-        </Col>
       </Row>
-      {runs && (
-      <SectionCard title="Recent seat allocation runs" extra={<span className="muted">Click a row to see the people in that group</span>}>
-        <DataTable
-          rowKey="id"
-          dataSource={runs}
-          pagination={{ pageSize: 5 }}
-          onRow={(r: any) => ({ onClick: () => navigate(`/staff/runs/${r.id}`), style: { cursor: 'pointer' } })}
-          columns={[
-            { title: 'Applicant group', dataIndex: 'cohort', render: (id: string) => <NameCell {...groupLabel(id)} /> },
-            { title: 'People in group', dataIndex: 'candidates', render: (n: number) => n.toLocaleString('en-IN') },
-            { title: 'Status', dataIndex: 'status', render: (v) => <StatusTag value={v} /> },
-            { title: 'Official', dataIndex: 'committed', render: (v) => (v ? <Tag color="success">official</Tag> : '—') },
-            { title: 'Requested', dataIndex: 'requestedAt', render: (v) => when(v) },
-          ]}
-        />
-      </SectionCard>
-      )}
-      {exams && (
-      <SectionCard title="Exams and their marks">
-        <DataTable
-          rowKey="id"
-          dataSource={exams}
-          pagination={{ pageSize: 5 }}
-          columns={[
-            { title: 'Exam', dataIndex: 'id', render: (id: string) => <NameCell {...examLabel(id)} /> },
-            { title: 'Sheets scanned', dataIndex: 'sheets', render: (n: number) => n.toLocaleString('en-IN') },
-            { title: 'Answer key version', dataIndex: 'keyVersion', render: (n: number) => (n ? `Version ${n}` : 'none') },
-            { title: 'Marks published', dataIndex: 'publishAt', render: (v) => (v ? when(v) : 'not yet') },
-          ]}
-        />
-      </SectionCard>
-      )}
     </div>
   );
 }
