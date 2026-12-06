@@ -1,9 +1,13 @@
 import { CheckCircleOutlined, ClockCircleOutlined, GiftOutlined, TeamOutlined } from '@ant-design/icons';
 import { BarsChart, DonutChart, type Slice } from '../../components/charts';
-import { Alert, Col, DataTable, PageHeader, Row, SectionCard, Spin, StatCards, StatusTag, Tag } from '../../components/ui';
+import { Alert, Col, DataTable, NameCell, PageHeader, Row, SectionCard, Spin, StatCards, StatusTag, Tag } from '../../components/ui';
 import { useLoad } from '../../lib/hooks';
+import { examLabel, groupLabel } from '../../lib/labels';
 import { can } from '../../lib/session';
+import { when } from '../../lib/settings';
 import { staff } from './data';
+
+const FEE_NAMES: Record<string, string> = { not_applied: 'Not applied', unpaid: 'Unpaid', paid: 'Paid', waived: 'Waived' };
 
 interface Stats {
   byFeeStatus: Slice[];
@@ -42,7 +46,7 @@ export function Overview() {
       <Row gutter={[16, 16]}>
         <Col xs={24} lg={8}>
           <SectionCard title="Fee status">
-            <DonutChart data={stats.byFeeStatus} />
+            <DonutChart data={stats.byFeeStatus.map((s) => ({ ...s, name: FEE_NAMES[s.name] ?? s.name }))} />
           </SectionCard>
         </Col>
         <Col xs={24} lg={8}>
@@ -57,32 +61,32 @@ export function Overview() {
         </Col>
       </Row>
       {runs && (
-      <SectionCard title="Recent allocation runs">
+      <SectionCard title="Recent seat allocation runs">
         <DataTable
           rowKey="id"
           dataSource={runs}
           pagination={{ pageSize: 5 }}
           columns={[
-            { title: 'Applicant set', dataIndex: 'cohort' },
-            { title: 'Candidates', dataIndex: 'candidates' },
+            { title: 'Applicant group', dataIndex: 'cohort', render: (id: string) => <NameCell {...groupLabel(id)} /> },
+            { title: 'People in group', dataIndex: 'candidates', render: (n: number) => n.toLocaleString('en-IN') },
             { title: 'Status', dataIndex: 'status', render: (v) => <StatusTag value={v} /> },
             { title: 'Official', dataIndex: 'committed', render: (v) => (v ? <Tag color="success">official</Tag> : '—') },
-            { title: 'Requested', dataIndex: 'requestedAt', render: (v) => new Date(v).toLocaleString() },
+            { title: 'Requested', dataIndex: 'requestedAt', render: (v) => when(v) },
           ]}
         />
       </SectionCard>
       )}
       {exams && (
-      <SectionCard title="Exams in scanning">
+      <SectionCard title="Exams and their marks">
         <DataTable
           rowKey="id"
           dataSource={exams}
           pagination={{ pageSize: 5 }}
           columns={[
-            { title: 'Exam', dataIndex: 'id' },
-            { title: 'Sheets', dataIndex: 'sheets' },
-            { title: 'Key version', dataIndex: 'keyVersion' },
-            { title: 'Publication', dataIndex: 'publishAt', render: (v) => (v ? new Date(v).toLocaleString() : 'not scheduled') },
+            { title: 'Exam', dataIndex: 'id', render: (id: string) => <NameCell {...examLabel(id)} /> },
+            { title: 'Sheets scanned', dataIndex: 'sheets', render: (n: number) => n.toLocaleString('en-IN') },
+            { title: 'Answer key version', dataIndex: 'keyVersion', render: (n: number) => (n ? `Version ${n}` : 'none') },
+            { title: 'Marks published', dataIndex: 'publishAt', render: (v) => (v ? when(v) : 'not yet') },
           ]}
         />
       </SectionCard>
