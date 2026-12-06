@@ -13,6 +13,7 @@ import { Allocation } from './pages/staff/Allocation';
 import { Applications } from './pages/staff/Applications';
 import { Exams } from './pages/staff/Exams';
 import { Overview } from './pages/staff/Overview';
+import { Settings } from './pages/staff/Settings';
 import { antdTheme } from './theme/antdTheme';
 
 function Home() {
@@ -41,6 +42,7 @@ export function App() {
               <Route path="allocation" element={<Allocation />} />
               <Route path="exams" element={<Exams />} />
               <Route path="accounts" element={<Accounts />} />
+              <Route path="settings" element={<Settings />} />
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

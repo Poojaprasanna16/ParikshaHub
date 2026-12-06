@@ -102,6 +102,12 @@ created by the administrator; there is no staff self-registration. The brief doe
 list roles, so these are our choice. Recruiting departments are a different thing and
 are not built.
 
+**17. One closing date.** The administrator sets it; after it nobody can register,
+apply or start a payment. Signing in, admit cards and a payment already started
+(the reconciler still settles it) carry on. No date means open. Seating is meant to
+be run after it, but the system only warns: examops and application have separate
+databases, so examops cannot check the date.
+
 ## Known limitations
 
 - The evaluation service does not check sheets against the list of seated
@@ -120,8 +126,9 @@ are not built.
 - Bulk card runs queue one behind another: a second cohort waits for the first.
   Urgent single cards do not wait.
 
-- Applications confirmed after a run is committed get no seat yet. Invariant 3 is
-  broken for them until incremental allocation exists.
+- Applications confirmed after a run is committed get no seat yet. A closing date
+  prevents this if staff allocate after it, but nothing forces them to. Invariant 3
+  is broken for them until incremental allocation exists.
 - No application closing date.
 - Nobody verifies identity or phone number; there is no password reset.
 - Killing the allocation worker mid-run has not been tested live.

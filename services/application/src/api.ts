@@ -1,9 +1,10 @@
 import express from 'express';
 import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { checkPassword, handleErrors, hashPassword, HttpError, issueToken, outbox, requirePermission, requireRole, sign, traceRequests, verifySignature, withTrace } from '@ph/shared';
+import { checkPassword, handleErrors, hashPassword, HttpError, issueToken, outbox, permit, requirePermission, requireRole, sign, traceRequests, verifySignature, withTrace } from '@ph/shared';
 import { announceConfirmed, applicationNo, applyResult, payExamFee, type Deps } from './payments';
 import { applicants, paymentOrders, refunds } from './schema';
+import { assertOpen, setClosesAt, window } from './settings';
 import { staffRoutes } from './staff';
 
 export interface ApiOptions extends Deps {
@@ -58,9 +59,21 @@ export function createApi(options: ApiOptions) {
     res.json({ ok: true });
   });
 
+  /** Public: the pages show whether applications are open. */
+  app.get('/settings', async (_req, res) => {
+    res.json(await window(db, clock));
+  });
+
+  app.put('/admin/settings/closing', permit(tokenSecret, 'settings.manage'), async (req, res) => {
+    const { closesAt } = z.object({ closesAt: z.iso.datetime().nullable() }).parse(req.body);
+    await setClosesAt(db, closesAt ? new Date(closesAt) : null);
+    res.json(await window(db, clock));
+  });
+
   /** Step 1: create an account. */
   app.post('/registrations', async (req, res) => {
     const { password, aadhaarNumber, ...person } = registration.parse(req.body);
+    await assertOpen(db, clock);
     const now = await clock.now();
     const latestBirth = new Date(now);
     latestBirth.setUTCFullYear(latestBirth.getUTCFullYear() - MINIMUM_AGE);
@@ -91,6 +104,7 @@ export function createApi(options: ApiOptions) {
   app.post('/applications/me', async (req, res) => {
     const { subject } = requireRole(tokenSecret, req, 'applicant');
     const choices = examChoices.parse(req.body);
+    await assertOpen(db, clock);
     const now = await clock.now();
     const waived = WAIVED_CATEGORIES.includes(choices.category);
 

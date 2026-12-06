@@ -19,6 +19,7 @@ import {
   Tag,
 } from '../../components/ui';
 import { useAction, useLoad } from '../../lib/hooks';
+import { getWindow, when } from '../../lib/settings';
 import { staff } from './data';
 
 const DEMO = 'load-demo';
@@ -28,6 +29,7 @@ export function Allocation() {
   const [size, setSize] = useState(5000);
   const [runId, setRunId] = useState<string>();
   const { busy, act } = useAction();
+  const window = useLoad(getWindow, [], 10000);
   const runs = useLoad(() => staff<any[]>('/examops/admin/allocation/runs'), [], 3000);
 
   const mine = (runs.data ?? []).filter((r) => r.cohort === cohort);
@@ -95,8 +97,16 @@ export function Allocation() {
           </Flex>
         </SectionCard>
       )}
-      {cohort === 'live' && !official && (
-        <Alert type="warning" showIcon title="Once made official, people who apply later get no seat yet. Run it after everyone has applied." />
+      {cohort === 'live' && !official && window.data && (
+        <Alert
+          type={window.data.open ? 'warning' : 'success'}
+          showIcon
+          title={
+            window.data.open
+              ? 'Applications are still open. People who apply after this is made official get no seat, so wait for the closing date.'
+              : `Applications closed on ${when(window.data.closesAt!)}. It is safe to allocate.`
+          }
+        />
       )}
 
       {v && (

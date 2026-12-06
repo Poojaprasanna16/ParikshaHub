@@ -57,7 +57,7 @@ Open **http://localhost:8000** for the web pages.
 ### A walk through the pages
 
 1. **New user? Register**, then **Apply now**, then **Pay ₹500**.
-2. Staff, **Seats and admit cards**: choose real applications, **Run allocation**,
+2. Administrator, **Application window**: set the closing date. Then staff, **Seats and admit cards**: choose real applications, **Run allocation**,
    **Make official**. People who apply after this get no seat yet.
 3. Applicant, **Admit card**: upload a photo, download the PDF.
 4. Staff, **Scanning and marks**, exam `live`: **Scan sheets**, **Provisional key**,

@@ -37,7 +37,7 @@ async function listen(app: { listen(port: number, cb: () => void): Server }) {
 
 beforeAll(async () => {
   await runMigrations(DB_URL, fileURLToPath(new URL('../drizzle', import.meta.url)));
-  await db.execute(sql`truncate applicants, payment_orders, refunds, outbox, staff_users cascade`);
+  await db.execute(sql`truncate applicants, payment_orders, refunds, outbox, staff_users, settings cascade`);
   sim = await listen(createGatewaySim(redis, { secret: callbackSecret, prefix: `t${run}`, hangMs: 600 }));
 
   const clock = createClock(redis, { allowTimeTravel: true, key: `t${run}:clock` });
@@ -314,5 +314,35 @@ describe('staff departments', () => {
 
     await send('POST', `${api}/admin/staff/meera/active`, { active: false }, adminToken);
     expect((await signInStaff('meera', 'long-password')).status).toBe(401);
+  });
+});
+
+describe('closing date', () => {
+  const setClosing = (closesAt: string | null, token = adminToken) => send('PUT', `${api}/admin/settings/closing`, { closesAt }, token);
+  const minutesFromNow = async (m: number) => new Date((await deps.clock.now()).getTime() + m * 60_000).toISOString();
+
+  it('stops new accounts, applications and payments, but not people already paying', async () => {
+    const early = await register();
+    await choose(early.token);
+    const paying = await register();
+    await choose(paying.token);
+    await faults(paying.applicationNo, { payMode: 'timeout' });
+    expect((await pay(paying.token)).status).toBe(202);
+    const noOrder = await register();
+
+    expect((await send('GET', `${api}/settings`)).body).toMatchObject({ open: true, closesAt: null });
+    expect((await setClosing(await minutesFromNow(-1), early.token)).status).toBe(403);
+    expect((await setClosing(await minutesFromNow(-1))).status).toBe(200);
+    expect((await send('GET', `${api}/settings`)).body.open).toBe(false);
+
+    expect((await send('POST', `${api}/registrations`, person())).status).toBe(403);
+    expect((await choose(noOrder.token)).status).toBe(403);
+    // A first payment is too late, but one already begun can be repeated.
+    expect((await pay(early.token)).status).toBe(403);
+    expect((await pay(paying.token)).status).toBe(202);
+    expect((await send('POST', `${api}/sessions`, { applicationNo: early.applicationNo, password: 'test-password' })).status).toBe(200);
+
+    expect((await setClosing(null)).body).toMatchObject({ open: true, closesAt: null });
+    expect((await choose(noOrder.token)).status).toBe(201);
   });
 });

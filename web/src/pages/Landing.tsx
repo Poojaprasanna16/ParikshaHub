@@ -8,13 +8,15 @@ import {
 } from '@ant-design/icons';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { Hero } from '../components/layout/Hero';
-import { AntApp, Button, Col, Form, Input, Row, SectionCard, Tabs } from '../components/ui';
+import { Alert, AntApp, Button, Col, Form, Input, Row, SectionCard, Tabs } from '../components/ui';
 import { request } from '../lib/api';
-import { useAction } from '../lib/hooks';
+import { useAction, useLoad } from '../lib/hooks';
+import { getWindow, when } from '../lib/settings';
 import { signIn, token } from '../lib/session';
 
 export function Landing() {
   const navigate = useNavigate();
+  const { data: window } = useLoad(getWindow, [], 30000);
   if (token('applicant')) return <Navigate to="/me" replace />;
   const enter = (value: string) => {
     signIn('applicant', value);
@@ -39,7 +41,18 @@ export function Landing() {
           <Tabs
             items={[
               { key: 'in', label: 'Sign in', children: <SignIn done={enter} /> },
-              { key: 'up', label: 'New user? Register', children: <Register done={enter} /> },
+              {
+                key: 'up',
+                label: 'New user? Register',
+                children: window && !window.open ? (
+                  <Alert type="warning" showIcon title="Applications are closed" description={`The last date was ${when(window.closesAt!)}. If you already registered, sign in.`} />
+                ) : (
+                  <>
+                    {window?.closesAt && <Alert type="info" showIcon style={{ marginBottom: 16 }} title={`Applications close on ${when(window.closesAt)}`} />}
+                    <Register done={enter} />
+                  </>
+                ),
+              },
             ]}
           />
         </SectionCard>
