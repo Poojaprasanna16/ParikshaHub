@@ -111,8 +111,8 @@ databases, so examops cannot check the date.
 **18. Admit cards wait for the last date.** For real applicants the seating service
 asks the application service whether the window has closed, and refuses to make
 cards, trial or final, until it has. If it cannot find out, it refuses. Made-up
-test groups are exempt. Trial cards sit in their own group, are visible to staff
-only, say "not valid" when their QR code is checked, and can be discarded; their
+test groups are exempt. Trial cards sit in their own group. A candidate with no real card sees their trial card, marked TRIAL on the page and
+in the PDF; its QR code says "not valid", and discarding withdraws it; their
 PDF files stay in storage unreferenced, as the storage layer has no delete.
 
 ## Known limitations

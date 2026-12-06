@@ -1,9 +1,11 @@
 import express, { Router } from 'express';
 import { and, desc, eq, sql } from 'drizzle-orm';
+import { z } from 'zod';
 import PDFDocument from 'pdfkit';
 import type { Redis } from 'ioredis';
 import { HttpError, permit, requireRole, verifySignature } from '@ph/shared';
 import { SHIFT_TIMES } from './card-pdf';
+import { centreName, districtName } from './places';
 import { discardTrialCards, replacePhoto, requeuePending, TRIAL, type Cards } from './cards';
 import { admitCards, allocationRuns, assignments, candidatePhotos, candidates, centres } from './schema';
 
@@ -36,15 +38,17 @@ export function cardRoutes(deps: CardDeps) {
   const seats = permit(tokenSecret, 'seats.manage');
   const me = (req: express.Request) => requireRole(tokenSecret, req, 'applicant').subject;
 
-  const currentCard = async (applicantId: string) =>
+  const latest = async (cohort: string, applicantId: string) =>
     (
       await db
         .select()
         .from(admitCards)
-        .where(and(eq(admitCards.cohort, 'live'), eq(admitCards.applicantId, applicantId)))
+        .where(and(eq(admitCards.cohort, cohort), eq(admitCards.applicantId, applicantId), sql`${admitCards.status} <> 'revoked'`))
         .orderBy(desc(admitCards.version))
         .limit(1)
     )[0];
+  // A real card wins. Without one, a trial card (while staff are testing) is shown, marked as trial.
+  const currentCard = async (applicantId: string) => (await latest('live', applicantId)) ?? (await latest(TRIAL, applicantId));
 
   // Applicant routes take the applicant from the token, never from the URL.
   open.get('/me/admit-card', async (req, res) => {
@@ -67,9 +71,12 @@ export function cardRoutes(deps: CardDeps) {
     res.json({
       state: card.status === 'ready' ? 'ready' : 'generating',
       hasPhoto,
+      trial: card.cohort === TRIAL,
       version: card.version,
       centre: seat!.centres.id,
+      centreName: centreName(seat!.centres.id, seat!.centres.district),
       district: seat!.centres.district,
+      districtName: districtName(seat!.centres.district),
       shift: SHIFT_TIMES[seat!.assignments.shift],
       seat: seat!.assignments.seatNo,
     });
@@ -141,16 +148,32 @@ export function cardRoutes(deps: CardDeps) {
     res.json({ ...counts, missing: missing.n, crashes: Number((await redis.get(CRASH_COUNT_KEY)) ?? 0) });
   });
 
-  /** One trial card, so staff can see what candidates will get. */
-  staff.get('/admin/admit-cards/preview/sample.pdf', seats, async (_req, res) => {
-    const [card] = await db
-      .select()
-      .from(admitCards)
-      .where(and(eq(admitCards.cohort, TRIAL), eq(admitCards.status, 'ready')))
-      .orderBy(admitCards.seq)
-      .limit(1);
-    if (!card) throw new HttpError(404, 'no trial card is ready yet');
-    res.type('application/pdf').send(await storage.get(card.objectKey!));
+  /** Who got a trial card, and the seat printed on it. */
+  staff.get('/admin/admit-cards/preview/people', seats, async (req, res) => {
+    const { page, size, search } = z
+      .object({
+        page: z.coerce.number().int().min(1).default(1),
+        size: z.coerce.number().int().min(1).max(100).default(10),
+        search: z.string().max(50).default(''),
+      })
+      .parse(req.query);
+    const like = `%${search.replace(/[\\%_]/g, '\\$&')}%`;
+    const matches = search ? sql`and (c.name ilike ${like} or c.application_no ilike ${like})` : sql``;
+    const total = (
+      await db.execute(sql`
+        select count(*)::int as n from admit_cards k
+          join candidates c on c.cohort = k.cohort and c.applicant_id = k.applicant_id
+         where k.cohort = ${TRIAL} and k.status <> 'revoked' ${matches}`)
+    ).rows[0]!.n as number;
+    const rows = await db.execute(sql`
+      select c.application_no as "applicationNo", c.name, k.status,
+             a.centre_id as centre, a.shift, a.seat_no as seat
+        from admit_cards k
+        join candidates c on c.cohort = k.cohort and c.applicant_id = k.applicant_id
+        join assignments a on a.run_id = k.run_id and a.applicant_id = k.applicant_id
+       where k.cohort = ${TRIAL} and k.status <> 'revoked' ${matches}
+       order by k.seq limit ${size} offset ${(page - 1) * size}`);
+    res.json({ total, items: rows.rows.map((r: any) => ({ ...r, shiftTime: SHIFT_TIMES[r.shift as number] })) });
   });
 
   staff.post('/admin/admit-cards/preview/discard', seats, async (_req, res) => {

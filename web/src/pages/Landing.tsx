@@ -118,7 +118,6 @@ function Register({ done }: { done: (token: string) => void }) {
       <Form.Item
         name="aadhaarNumber"
         label="Aadhaar card number"
-        extra="Demo site: enter a made-up 12-digit number, never your real one."
         normalize={(v: string) => v.replace(/\D/g, '')}
         rules={[
           { required: true, message: 'Enter the Aadhaar number' },

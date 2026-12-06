@@ -18,6 +18,7 @@ import {
   type Tx,
 } from '@ph/shared';
 import { renderCard } from './card-pdf';
+import { centreName, districtName } from './places';
 import { admitCards, allocationRuns, assignments, candidatePhotos, candidates, centres } from './schema';
 
 export const CHUNK_SIZE = 200;
@@ -86,7 +87,9 @@ export async function renderPending(cards: Cards, cardId: string): Promise<boole
     name: person.name,
     dateOfBirth: person.dateOfBirth,
     centreId: centre.id,
+    centreName: centreName(centre.id, centre.district),
     district: centre.district,
+    districtName: districtName(centre.district),
     shift: seat.shift,
     seatNo: seat.seatNo,
     groundFloor: seat.seatNo <= centre.groundSeats,
@@ -94,6 +97,7 @@ export async function renderPending(cards: Cards, cardId: string): Promise<boole
     version: card.version,
     photo: photo ? await storage.get(photo.objectKey) : undefined,
     verifyUrl: `${cards.publicUrl}/?verify=${qrToken(cards.qrSecret, card.id)}`,
+    trial: card.cohort === TRIAL,
   });
   const objectKey = `cards/${card.cohort}/${card.id}.pdf`;
   await storage.put(objectKey, pdf, 'application/pdf');
