@@ -19,6 +19,7 @@ import {
   Tag,
 } from '../../components/ui';
 import { useAction, useLoad } from '../../lib/hooks';
+import { groupLabel, labelText } from '../../lib/labels';
 import { getWindow, when } from '../../lib/settings';
 import { staff } from './data';
 
@@ -73,8 +74,8 @@ export function Allocation() {
               }}
               style={{ width: 240 }}
               options={[
-                { value: DEMO, label: 'Generated demo applicants' },
-                { value: 'live', label: 'Real applications from this site' },
+                { value: DEMO, label: 'Demo group (generated people)' },
+                { value: 'live', label: 'Real applications (from this site)' },
               ]}
             />
             <Button type="primary" icon={<PlayCircleOutlined />} loading={busy} onClick={run}>
@@ -179,7 +180,7 @@ export function Allocation() {
         </SectionCard>
       )}
 
-      <SectionCard title="Runs for this applicant set">
+      <SectionCard title={`Allocation runs for: ${labelText(groupLabel(cohort))}`}>
         <DataTable
           rowKey="id"
           dataSource={mine}
@@ -188,11 +189,11 @@ export function Allocation() {
           onRow={(r: any) => ({ onClick: () => setRunId(r.id), style: { cursor: 'pointer' } })}
           columns={[
             { title: 'Run', dataIndex: 'id', render: (id: string) => <span className="mono">{id.slice(0, 8)}</span> },
-            { title: 'Candidates', dataIndex: 'candidates' },
+            { title: 'People', dataIndex: 'candidates', render: (n: number) => n.toLocaleString('en-IN') },
             { title: 'Status', dataIndex: 'status', render: (s) => <StatusTag value={s} /> },
             { title: 'Note', dataIndex: 'error' },
             { title: 'Official', dataIndex: 'committed', render: (c) => (c ? <Tag color="success">official</Tag> : '—') },
-            { title: 'Requested', dataIndex: 'requestedAt', render: (t) => new Date(t).toLocaleString() },
+            { title: 'Requested', dataIndex: 'requestedAt', render: (t) => when(t) },
           ]}
         />
       </SectionCard>

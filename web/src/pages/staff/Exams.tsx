@@ -19,6 +19,7 @@ import {
   Switch,
 } from '../../components/ui';
 import { useAction, useLoad } from '../../lib/hooks';
+import { examLabel, labelText } from '../../lib/labels';
 import { can } from '../../lib/session';
 import { randomKey, reviseKey, staff, type Key } from './data';
 
@@ -113,7 +114,7 @@ export function Exams() {
               value={examId}
               onChange={setExamId}
               style={{ width: 280 }}
-              options={options.map((id) => ({ value: id, label: id === 'live' ? 'live (real applicants)' : id }))}
+              options={options.map((id) => ({ value: id, label: labelText(examLabel(id)) }))}
             />
             {/* A published exam is closed, so a new practice run needs a new one. */}
             {sheetWork && <Button onClick={() => setExamId(`demo-${Date.now().toString(36)}`)}>New demo exam</Button>}

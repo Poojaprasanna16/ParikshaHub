@@ -93,6 +93,15 @@ export function DataTable<T extends object>({ empty = 'Nothing to show yet', ...
   return <Table<T> size="middle" scroll={{ x: 'max-content' }} locale={{ emptyText: <Empty description={empty} /> }} {...props} />;
 }
 
+/** A readable name for test or real data, with its short code and a test tag. */
+export function NameCell({ name, code, test }: { name: string; code?: string; test: boolean }) {
+  return (
+    <span>
+      <strong>{name}</strong> {code && <span className="muted mono">{code}</span>} {test ? <Tag>test data</Tag> : <Tag color="success">real</Tag>}
+    </span>
+  );
+}
+
 const LABELS: Record<string, string> = { not_applied: 'not applied' };
 
 const TONES: Record<string, string> = {
