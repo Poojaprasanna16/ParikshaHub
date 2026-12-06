@@ -1,13 +1,49 @@
 # ParikshaHub
 
-Exam platform for the (fictional) Saptagiri State Recruitment Board.
+Platform for taking a state recruitment exam from application to final selection: fees, seat
+allocation, admit cards, answer-sheet scanning, scoring, answer-key objections, result publication and
+notifications. Built for the (fictional) Saptagiri State Recruitment Board, around 9 lakh applicants, 450 centres,
+3 shifts. Take-home assessment for Algohire Technologies.
 
-**Status:** built to run locally. There is no live deployment; the organisers said none is needed.
-Walkthrough video: _link added at submission_ (script in [docs/video-script.md](docs/video-script.md)).
+- **Run it:** `docker compose up -d --build --wait`, then open http://localhost:8000 (see [Run](#run)).
+- **Deployment:** runs locally with Docker only; the organisers confirmed no public URL is needed.
+- **Walkthrough video:** _link added at submission_ (script: [docs/video-script.md](docs/video-script.md)).
+- **What is built and what is not, scenario by scenario:** [docs/solution.md](docs/solution.md).
 
-Services: application, examops, evaluation, results, notification (each with its own database and workers),
-plus simulators for the payment gateway, scanning hub, and SMS, WhatsApp and department endpoints.
-What is built and what is not, scenario by scenario: [docs/solution.md](docs/solution.md).
+## Tech stack
+
+| Area | Choice | Why |
+|---|---|---|
+| Backend | Node.js 24, Express, TypeScript, Zod | as specified; one shared codebase and image for all services |
+| Database | PostgreSQL 17, Drizzle ORM with generated SQL migrations | one database and login per service, so no service can read another's data |
+| Broker | RabbitMQ (topic exchange, per-queue delay retries, dead-letter queues) | per-message acknowledgement, easy retry and dead-letter handling |
+| Cache and counters | Redis | result cache, SMS rate limit, test clock and fault switches |
+| Object storage | Versity S3 gateway (S3-compatible, runs locally) | sheet images and admit-card PDFs stay out of the database |
+| Messaging pattern | transactional outbox and inbox in `packages/shared` | state and events never disagree; duplicate or late messages are harmless |
+| Frontend | React, Vite, Ant Design, Recharts | plain working screens for applicants and staff |
+| Tests | Vitest against real Postgres, RabbitMQ and Redis; property tests with random action sequences | |
+| Simulators | payment gateway, scanning hub, SMS, WhatsApp, e-mail, 40 department endpoints | each has switches to inject timeouts, drops and outages |
+| Packaging | Docker Compose, nginx in front of the web pages and APIs | one command from a fresh clone |
+
+## Architecture in short
+
+Five services (**application**, **examops**, **evaluation**, **results**, **notification**), each with its own database
+and its own workers, talk only through events on RabbitMQ. A producer writes its event to an outbox table in the same
+transaction as its state change; a relay publishes it. A consumer records each event ID in an inbox table in the
+same transaction as its own changes, so repeats are ignored. Failing messages retry after 1, 5, 30 and 120 seconds, then
+wait in a dead-letter queue. Urgent work (a reissued admit card) has its own queue and consumer so it never waits
+behind a bulk run. The results service keeps its own copy of published rows, so lookups keep working with scoring
+stopped. Full diagram, decision records and the conflicts found in the brief: [docs/solution.md](docs/solution.md).
+
+## Documents
+
+| Document | Contents |
+|---|---|
+| [docs/solution.md](docs/solution.md) | requirements derived, conflicts and decisions, architecture, scenario table, known limits, use of AI |
+| [docs/events.md](docs/events.md) | every event and queue: shapes, versions, producers, consumers, retries; how a department verifies a notice |
+| [docs/openapi.yaml](docs/openapi.yaml) | OpenAPI for every public, staff and department endpoint |
+| [docs/operations.md](docs/operations.md) | admit-card release and result day, measured numbers, what scales and breaks first, monitoring, cost |
+| [docs/video-script.md](docs/video-script.md) | script for the walkthrough video |
 
 ## Run
 
@@ -125,16 +161,7 @@ not say who is eligible.
 | `simulators/gateway` | payment gateway with failure switches |
 | `simulators/vendors` | SMS (100/s limit, silent drops), WhatsApp and 40 department endpoints |
 | `web` | React pages: `theme/theme.css`, `components/ui` (Ant Design), `components/charts` (Recharts), `pages` |
-
 | `scenarios` | scenario runner and invariant checks |
 | `infra/` | database initialisation |
 
 `--no-deps` stops `compose run` from resetting scaled workers back to one copy.
-
-## Documents
-
-- [Solution document](docs/solution.md): requirements, decisions, architecture, scenario results, known bugs, use of AI
-- [Events and queues](docs/events.md): every event and queue, retries, how a department verifies a notice
-- [Operations](docs/operations.md): admit-card release and result day, real numbers, monitoring, cost
-- [API](docs/openapi.yaml): OpenAPI for every public and department endpoint
-- [Video script](docs/video-script.md)

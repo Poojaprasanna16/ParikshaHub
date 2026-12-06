@@ -56,6 +56,24 @@ Invariants 2 to 4 are also checked under random action sequences
 (`services/evaluation/test/random-sequences.test.ts`, 40 runs of up to 20 actions).
 The brief's own invariant list is checked by `scenarios/src/invariants.ts` after each run.
 
+## Requirements derived from the brief
+
+The brief gives complaints and constraints, not requirements. These are the ones I derived and how each is met.
+
+| Source | Requirement | How it is met |
+|---|---|---|
+| Last year: double charge; Finance | one fee per applicant, one refund per upheld objection | one fee order per applicant (unique), one row lock for every callback and status answer; refunds keyed per payment |
+| Last year: overfilled centres; Controller | never more candidates than seats; same data gives same allocation; ground floor and scribe needs met | seat numbers unique per centre and shift in the database; deterministic ordering (preference, then application time); one allocation run is one transaction |
+| Centre cancels | move only that centre's candidates, reissue cards, invalidate old ones, notify once | in-place seat update, `seat.changed` with a per-candidate change counter |
+| Last year: old photo | a photo change regenerates only that card, ahead of bulk | separate urgent queue and consumer; card versions, older versions show invalid in the QR check |
+| Scanning agency | lost, repeated or broken uploads never lose or double-score a sheet | images identified by content hash; resumable chunk uploads; corrupt or conflicting images alert and wait, nothing behind them blocks |
+| Subject experts | provisional key, revised key, two correct answers, dropped question | keys are versioned data; scores stored per key version, never overwritten |
+| Last year: key on two shifts only | publish only when every sheet is scored on the final key | publication blockers: not uploaded, not read, corrupt, conflicts, awaiting review, unscored |
+| Chairman | no early result, exact minute, corrections visible and explained | clock-driven publish time; every correction is a numbered revision with a reason, history kept |
+| IT cell: result-day load, SMS limits | lookups survive peak and scoring outage; every candidate reached once | read model with cache in the results service; SMS then WhatsApp then in-app, one row per (notice, channel) |
+| Departments | signed notices, nothing missed while their server is down | HMAC per department, retry with backoff, an outbox of unsent changes |
+| Helpdesk | where is my card, why did my marks change | card status page; per-question explanation of changes between key versions |
+
 ## Open questions and what was decided
 
 | Question | Decision | Why, and what was rejected |
@@ -226,7 +244,9 @@ Accounts made before email was asked have none and get no mail. The address is n
 
 ## Use of AI
 
-Code, tests and documents were written with an AI coding assistant, directed and reviewed by the candidate. Documents, load numbers and scenario results were produced by running the commands in the README; anything not run is marked as an estimate or not built. Checked by: type check,
-tests against real Postgres, RabbitMQ and Redis, property tests of the allocator on
-random inputs, and scenario runs against the running system. The shared messaging
-skeleton was drafted about 00:30 IST on 5 December, before the 10:00 start.
+An AI coding assistant was used during development for drafting code, tests and documents. Design decisions, the
+conflicts found in the brief and what to build first were chosen by the candidate, and every result reported here
+was produced by running it: type check, tests against real Postgres, RabbitMQ and Redis, property tests of the
+allocator on random inputs, and scenario runs against the running system. Anything not run is marked as an
+estimate or as not built. The shared messaging skeleton (outbox, inbox, retries) was drafted about 00:30 IST on 5 December,
+before the 10:00 start; everything else was built after the start.
