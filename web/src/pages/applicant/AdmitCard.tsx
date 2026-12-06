@@ -1,6 +1,7 @@
 import { DownloadOutlined, UploadOutlined } from '@ant-design/icons';
-import { Alert, Button, Col, Descriptions, PageHeader, Row, SectionCard, Spin, Upload } from '../../components/ui';
-import { download, request } from '../../lib/api';
+import { useEffect, useState } from 'react';
+import { Alert, Button, Col, Descriptions, PageHeader, Row, SectionCard, Spin, Tag, Upload } from '../../components/ui';
+import { download, imageUrl, request } from '../../lib/api';
 import { useAction, useLoad } from '../../lib/hooks';
 import { getCard } from './data';
 
@@ -11,9 +12,36 @@ const WHERE = {
   ready: ['success', 'Your admit card is ready.'],
 } as const;
 
+/** Shows the photo the applicant uploaded, so they can see it was saved. */
+function SavedPhoto({ has, stamp }: { has: boolean; stamp: number }) {
+  const [url, setUrl] = useState<string>();
+  useEffect(() => {
+    if (!has) return setUrl(undefined);
+    let made: string | undefined;
+    imageUrl('/examops/me/photo', 'applicant').then((u) => {
+      made = u;
+      setUrl(u);
+    }, () => setUrl(undefined));
+    return () => {
+      if (made) URL.revokeObjectURL(made);
+    };
+  }, [has, stamp]);
+  return url ? (
+    <div style={{ textAlign: 'center', marginBottom: 12 }}>
+      <img src={url} alt="Your uploaded photo" style={{ width: 120, height: 150, objectFit: 'cover', borderRadius: 8, border: '1px solid #d9d9d9' }} />
+      <div style={{ marginTop: 6 }}>
+        <Tag color="success">Photo uploaded</Tag>
+      </div>
+    </div>
+  ) : (
+    <Alert type="warning" showIcon style={{ marginBottom: 12 }} title="No photo uploaded yet. Your admit card needs one." />
+  );
+}
+
 export function AdmitCard() {
   const { data: card, error, reload } = useLoad(getCard, [], 3000);
   const { busy, act } = useAction();
+  const [stamp, setStamp] = useState(0);
   if (!card) return error ? <Alert type="error" title={error} /> : <Spin />;
   const [type, text] = WHERE[card.state];
 
@@ -51,6 +79,7 @@ export function AdmitCard() {
         </Col>
         <Col xs={24} lg={10}>
           <SectionCard title="Photo">
+            <SavedPhoto has={Boolean(card.hasPhoto)} stamp={stamp} />
             <p className="muted">JPEG or PNG, up to 1 MB. If your card already exists, a new version replaces it and the old one stops being valid.</p>
             <Upload.Dragger
               accept="image/jpeg,image/png"
@@ -59,6 +88,7 @@ export function AdmitCard() {
                 act(async () => {
                   await request('/examops/me/photo', { as: 'applicant', method: 'PUT', file });
                   await reload();
+                  setStamp((n) => n + 1);
                 }, 'Photo saved');
                 return false;
               }}

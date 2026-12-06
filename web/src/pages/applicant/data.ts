@@ -21,6 +21,7 @@ export interface Card {
   district?: number;
   shift?: string;
   seat?: number;
+  hasPhoto?: boolean;
 }
 
 export interface Marks {
