@@ -197,6 +197,35 @@ export function cardRoutes(deps: CardDeps) {
   });
 
   /** Fault switch: the next worker to render the Nth card from now dies on the spot. */
+  /**
+   * For scenarios only. Changes the photo of the made-up candidate whose card is last in line of a
+   * running bulk job, and says what happened to it. Real candidates use PUT /me/photo.
+   */
+  const testOnly = permit(tokenSecret, 'system.test');
+  staff.post('/admin/test/photo/:cohort', testOnly, async (req, res) => {
+    if (!deps.allowFaults) throw new HttpError(403, 'fault injection is disabled');
+    const cohort = req.params.cohort;
+    if (!cohort.startsWith('load-')) throw new HttpError(400, 'only made-up test groups');
+    const [last] = await db
+      .select({ applicantId: admitCards.applicantId, id: admitCards.id })
+      .from(admitCards)
+      .where(and(eq(admitCards.cohort, cohort), eq(admitCards.status, 'pending')))
+      .orderBy(desc(admitCards.seq))
+      .limit(1);
+    if (!last) throw new HttpError(409, 'no card is waiting');
+    const [who] = await db.select().from(candidates).where(and(eq(candidates.cohort, cohort), eq(candidates.applicantId, last.applicantId)));
+    const photo = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+    const newCard = await replacePhoto(deps, last.applicantId, photo, 'image/png', cohort);
+    res.json({ applicationNo: who!.applicationNo, applicantId: last.applicantId, oldCardId: last.id, newCardId: newCard ?? null });
+  });
+  staff.get('/admin/test/card/:cohort/:applicationNo', testOnly, async (req, res) => {
+    const rows = await db.execute(sql`
+      select k.version, k.status from admit_cards k join candidates c on c.cohort = k.cohort and c.applicant_id = k.applicant_id
+       where k.cohort = ${req.params.cohort} and c.application_no = ${req.params.applicationNo} order by k.version`);
+    const pending = (await db.execute(sql`select count(*)::int as n from admit_cards where cohort = ${req.params.cohort} and status = 'pending'`)).rows[0]!.n;
+    res.json({ cards: rows.rows, pendingInBulk: pending });
+  });
+
   staff.post('/admin/faults/admit-card-crash', permit(tokenSecret, 'system.test'), async (req, res) => {
     if (!deps.allowFaults) throw new HttpError(403, 'fault injection is disabled');
     const after = Number(req.body?.afterCards);

@@ -11,7 +11,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { handleOnce, log, type Clock, type Db, type Envelope, type ResultRow } from '@ph/shared';
 import type { SeatChange } from './seat';
-import { deliveries, notifications, revisions } from './schema';
+import { deliveries, notifications, revisions, selection } from './schema';
 
 export interface Vendor {
   /** Hands a message over. Same key, same message: a vendor must not send it twice. */
@@ -32,9 +32,17 @@ export interface Deps {
   whatsappWaitMs: number;
 }
 
-export async function applyRows(db: Db, event: Envelope, examId: string, revision: number, rows: ResultRow[]) {
+export async function applyRows(db: Db, event: Envelope, examId: string, revision: number, rows: ResultRow[], select = { posts: 3200, departments: 40 }) {
   await handleOnce(db, 'notification.rows', event, async (tx) => {
     let added = 0;
+    // The candidates inside the posts, and the department each post belongs to (rank order, round robin).
+    const inside = rows.filter((r) => r.rank <= select.posts);
+    if (inside.length) {
+      await tx
+        .insert(selection)
+        .values(inside.map((r) => ({ examId, revision, applicationNo: r.applicationNo, rank: r.rank, department: ((r.rank - 1) % select.departments) + 1 })))
+        .onConflictDoNothing();
+    }
     for (let i = 0; i < rows.length; i += 1000) {
       const slice = rows.slice(i, i + 1000);
       // A later revision only notifies those whose marks or rank changed, plus anyone new.
@@ -85,9 +93,9 @@ export async function applySeatChange(db: Db, event: Envelope, s: SeatChange) {
   });
 }
 
-export async function applyReady(db: Db, event: Envelope, r: { examId: string; revision: number; count: number; publishAt: string }) {
+export async function applyReady(db: Db, event: Envelope, r: { examId: string; revision: number; count: number; publishAt: string; reason?: string }) {
   await handleOnce(db, 'notification.ready', event, async (tx) => {
-    const values = { expected: r.count, publishAt: new Date(r.publishAt) };
+    const values = { expected: r.count, publishAt: new Date(r.publishAt), reason: r.reason ?? null };
     await tx
       .insert(revisions)
       .values({ examId: r.examId, revision: r.revision, ...values })

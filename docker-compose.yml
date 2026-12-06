@@ -57,6 +57,11 @@ x-notification-env: &notification-env
   REDIS_URL: redis://redis:6379
   TOKEN_SECRET: ${TOKEN_SECRET:-local-token-secret}
   VENDORS_URL: http://vendors-sim:4000
+  DEPARTMENT_SECRET: ${DEPARTMENT_SECRET:-local-department-secret}
+  SELECT_POSTS: "3200"
+  SELECT_DEPARTMENTS: "40"
+  # In real use a department that is down is retried every 15 minutes at most; the demo retries sooner.
+  DEPT_MAX_BACKOFF_MS: "8000"
   ALLOW_TIME_TRAVEL: "true"
 
 x-application-env: &application-env
@@ -264,6 +269,7 @@ services:
     command: ["node", "--import", "tsx", "src/main.ts"]
     environment:
       SERVICE_NAME: vendors-sim
+      DEPARTMENT_SECRET: ${DEPARTMENT_SECRET:-local-department-secret}
     ports: ["4003:4000"]
 
   hub-sim:

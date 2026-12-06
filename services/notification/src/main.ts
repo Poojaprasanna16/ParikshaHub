@@ -12,7 +12,7 @@ connectBus({ url: requireEnv('RABBITMQ_URL'), topology })
     await bus.consume(queues.notificationContacts, 20, async (event) => {
       const a = decodeEvent(ApplicationConfirmed, event);
       await handleOnce(deps.db, 'notification.contacts', event, async (tx) => {
-        await tx.insert(contacts).values({ applicantId: a.applicantId, applicationNo: a.applicationNo, phone: a.phone ?? null }).onConflictDoNothing();
+        await tx.insert(contacts).values({ applicantId: a.applicantId, applicationNo: a.applicationNo, name: a.name, phone: a.phone ?? null }).onConflictDoNothing();
       });
     });
     await bus.consume(queues.notificationSeats, 10, async (event) => {
@@ -21,7 +21,7 @@ connectBus({ url: requireEnv('RABBITMQ_URL'), topology })
     await bus.consume(queues.notificationRows, 4, async (event) => {
       if (event.type === ResultRows.type) {
         const r = decodeEvent(ResultRows, event);
-        await applyRows(deps.db, event, r.examId, r.revision, r.rows);
+        await applyRows(deps.db, event, r.examId, r.revision, r.rows, { posts: Number(process.env.SELECT_POSTS ?? 3200), departments: Number(process.env.SELECT_DEPARTMENTS ?? 40) });
       } else if (event.type === ResultRevisionReady.type) {
         await applyReady(deps.db, event, decodeEvent(ResultRevisionReady, event));
       }

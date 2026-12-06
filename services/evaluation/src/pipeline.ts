@@ -1,5 +1,6 @@
 // Upload -> read -> score -> normalise. Each step is safe to repeat.
 import { createHash } from 'node:crypto';
+import type { Redis } from 'ioredis';
 import { and, asc, between, desc, eq, sql } from 'drizzle-orm';
 import {
   CorruptImage,
@@ -22,7 +23,7 @@ import {
   type Tx,
 } from '@ph/shared';
 import { score, type ShiftKeys } from './scoring';
-import { answerKeys, attendance, batchFiles, exams, images, normalisations, resultRevisions, scores, sheets } from './schema';
+import { alerts, answerKeys, attendance, batchFiles, exams, images, normalisations, resultRevisions, scores, sheets } from './schema';
 
 export const CHUNK_SIZE = 500;
 
@@ -30,7 +31,11 @@ export interface Deps {
   db: Db;
   clock: Clock;
   storage: Storage;
+  /** Only used to read the "normalisation is wrong for one shift" test fault. */
+  redis?: Redis;
 }
+
+export const BIAS_KEY = 'fault:normalisation-bias';
 
 export const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 
@@ -95,6 +100,7 @@ export async function processImage(deps: Deps, examId: string, hash: string) {
     if (!(err instanceof CorruptImage)) throw err;
     log.error({ examId, sha256: hash }, 'corrupt sheet image set aside for exam staff');
     await db.update(images).set({ status: 'corrupt', note: err.message }).where(where);
+    await db.insert(alerts).values({ examId, kind: 'corrupt-image', subject: hash, message: `A sheet image is damaged and needs a person: ${err.message}` }).onConflictDoNothing();
     return advance(deps, examId);
   }
 
@@ -109,6 +115,7 @@ export async function processImage(deps: Deps, examId: string, hash: string) {
     if (!sheet) {
       log.error({ examId, applicationNo: read.applicationNo }, 'second, different image for one candidate');
       await tx.update(images).set({ status: 'conflict', applicationNo: read.applicationNo }).where(where);
+      await tx.insert(alerts).values({ examId, kind: 'conflicting-image', subject: hash, message: `A second, different image arrived for ${read.applicationNo}; staff must choose.` }).onConflictDoNothing();
       return;
     }
     await tx.update(images).set({ status: 'processed', applicationNo: read.applicationNo }).where(where);
@@ -208,7 +215,9 @@ const countedMarks = (examId: string, keyVersion: number) => sql`
                         and a.application_no = sc.application_no and not a.present)`;
 
 /** normalised = (raw - shift mean) / shift sd * overall sd + overall mean, 2 decimals. */
-export async function normalise({ db }: Deps, examId: string, keyVersion: number) {
+export async function normalise({ db, redis }: Deps, examId: string, keyVersion: number) {
+  // Test fault: one shift's mean is wrong by an amount, as when a shift's data was mis-tagged. "2:10" = shift 2, +10.
+  const [biasShift = 0, biasAmount = 0] = ((await redis?.get(BIAS_KEY)) ?? '0:0').split(':').map(Number);
   await db.transaction(async (tx) => {
     await tx.select().from(exams).where(eq(exams.id, examId)).for('update');
     const key = await latestKey(tx, examId);
@@ -218,7 +227,7 @@ export async function normalise({ db }: Deps, examId: string, keyVersion: number
     const input = (
       await tx.execute<{ hash: string; n: number }>(sql`
         with marks as (${countedMarks(examId, keyVersion)})
-        select md5(coalesce(string_agg(concat_ws(',', application_no, shift, raw), ';' order by application_no), '')) as hash,
+        select md5(concat(coalesce(string_agg(concat_ws(',', application_no, shift, raw), ';' order by application_no), ''), ${`|${biasShift}:${biasAmount}`}::text)) as hash,
                count(*)::int as n from marks`)
     ).rows[0]!;
     if (input.n === 0) return;
@@ -241,7 +250,7 @@ export async function normalise({ db }: Deps, examId: string, keyVersion: number
       insert into normalised_scores (exam_id, version, application_no, normalised)
       select ${examId}, ${version}::int, m.application_no,
              -- A shift where everyone scored the same has no spread: give the overall mean.
-             round(case when s.sd = 0 then o.mean else (m.raw - s.mean) / s.sd * o.sd + o.mean end, 2)
+             round(case when s.sd = 0 then o.mean else (m.raw - (s.mean + case when m.shift = ${biasShift}::int then ${biasAmount}::numeric else 0 end)) / s.sd * o.sd + o.mean end, 2)
         from marks m join by_shift s using (shift) cross join overall o`);
     log.info({ examId, version, keyVersion, candidates: input.n }, 'normalisation done');
   });
@@ -281,6 +290,7 @@ export async function dismissImage(deps: Deps, examId: string, hash: string, not
     .where(and(eq(images.examId, examId), eq(images.sha256, hash), sql`${images.status} in ('corrupt', 'conflict')`))
     .returning();
   if (!done) throw new HttpError(409, 'only a corrupt or conflicting image can be dismissed');
+  await deps.db.update(alerts).set({ handledAt: new Date() }).where(and(eq(alerts.examId, examId), eq(alerts.subject, hash), sql`${alerts.handledAt} is null`));
   await advance(deps, examId);
 }
 

@@ -1,9 +1,11 @@
-import { bigint, index, integer, numeric, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
+import { bigint, boolean, jsonb, index, integer, numeric, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 
 /** Where to reach an applicant. Built from application.confirmed events. */
 export const contacts = pgTable('contacts', {
   applicantId: uuid('applicant_id').primaryKey(),
   applicationNo: text('application_no').notNull().unique(),
+  name: text('name'),
   phone: text('phone'),
 });
 
@@ -15,6 +17,9 @@ export const revisions = pgTable(
     received: bigint('received', { mode: 'number' }).notNull().default(0),
     expected: integer('expected'),
     publishAt: timestamp('publish_at', { withTimezone: true }),
+    reason: text('reason'),
+    /** Set once the department notices for this revision have been worked out. */
+    planned: boolean('planned').notNull().default(false),
   },
   (t) => [primaryKey({ columns: [t.examId, t.revision] })],
 );
@@ -53,4 +58,36 @@ export const deliveries = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.notificationId, t.channel] }), index('by_state').on(t.state, t.updatedAt)],
+);
+
+/** The candidates inside the number of posts, per revision, with the department that holds the post. */
+export const selection = pgTable(
+  'selection',
+  {
+    examId: text('exam_id').notNull(),
+    revision: integer('revision').notNull(),
+    applicationNo: text('application_no').notNull(),
+    rank: integer('rank').notNull(),
+    department: integer('department').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.examId, t.revision, t.applicationNo] }), index('selection_by_department').on(t.examId, t.revision, t.department)],
+);
+
+/** What a department must be told, kept until it has been received. A department that is down just waits. */
+export const departmentNotices = pgTable(
+  'department_notices',
+  {
+    /** The same notice always has the same id, so a department can ignore one it already has. */
+    id: text('id').primaryKey(),
+    examId: text('exam_id').notNull(),
+    revision: integer('revision').notNull(),
+    department: integer('department').notNull(),
+    payload: jsonb('payload').notNull(),
+    state: text('state', { enum: ['pending', 'delivered'] }).notNull().default('pending'),
+    attempts: integer('attempts').notNull().default(0),
+    lastError: text('last_error'),
+    nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }).notNull().defaultNow(),
+    deliveredAt: timestamp('delivered_at', { withTimezone: true }),
+  },
+  (t) => [index('notices_due').on(t.nextAttemptAt).where(sql`${t.state} = 'pending'`)],
 );

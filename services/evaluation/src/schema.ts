@@ -137,3 +137,19 @@ export const resultRevisions = pgTable(
   },
   (t) => [primaryKey({ columns: [t.examId, t.revision] })],
 );
+
+/** Things a person must look at. Raised once per cause, and shown to exam staff until handled. */
+export const alerts = pgTable(
+  'alerts',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    examId: text('exam_id').notNull(),
+    kind: text('kind').notNull(),
+    /** What it is about (an image hash), so the same cause never raises two alerts. */
+    subject: text('subject').notNull(),
+    message: text('message').notNull(),
+    raisedAt: timestamp('raised_at', { withTimezone: true }).notNull().defaultNow(),
+    handledAt: timestamp('handled_at', { withTimezone: true }),
+  },
+  (t) => [uniqueIndex('one_alert_per_cause').on(t.examId, t.kind, t.subject)],
+);

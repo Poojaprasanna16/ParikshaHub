@@ -153,7 +153,7 @@ export async function renderChunk(
  * Stores a new photo. If the candidate already has a card, it is revoked and the
  * next version is queued as urgent, all in one transaction.
  */
-export async function replacePhoto(cards: Cards, applicantId: string, photo: Buffer, contentType: string) {
+export async function replacePhoto(cards: Cards, applicantId: string, photo: Buffer, contentType: string, cohort = 'live') {
   const objectKey = `photos/${applicantId}/${Date.now()}`;
   await cards.storage.put(objectKey, photo, contentType);
   const now = await cards.clock.now();
@@ -167,7 +167,7 @@ export async function replacePhoto(cards: Cards, applicantId: string, photo: Buf
     const [old] = await tx
       .select()
       .from(admitCards)
-      .where(and(eq(admitCards.cohort, 'live'), eq(admitCards.applicantId, applicantId), ne(admitCards.status, 'revoked')))
+      .where(and(eq(admitCards.cohort, cohort), eq(admitCards.applicantId, applicantId), ne(admitCards.status, 'revoked')))
       .for('update');
     if (!old) return undefined;
 

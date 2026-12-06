@@ -6,7 +6,7 @@
 import { createHash } from 'node:crypto';
 import express from 'express';
 import { z } from 'zod';
-import { handleErrors, HttpError, log } from '@ph/shared';
+import { handleErrors, HttpError, log, sign } from '@ph/shared';
 
 interface Message {
   id: string;
@@ -37,7 +37,7 @@ const channels = {
 const unit = (key: string) => createHash('sha256').update(key).digest().readUInt32BE(0) / 2 ** 32;
 
 const app = express();
-app.use(express.json());
+app.use((req, res, next) => (req.path.startsWith('/department/') ? next() : express.json()(req, res, next)));
 app.get('/health', (_req, res) => void res.json({ ok: true }));
 
 for (const name of ['sms', 'whatsapp'] as const) {
@@ -87,6 +87,41 @@ for (const name of ['sms', 'whatsapp'] as const) {
   });
 }
 
+// A recruiting department's endpoint. It checks the signature, and keeps each notice id once.
+const department = {
+  down: new Set<number>(),
+  /** noticeId -> the notice, kept once. */
+  received: new Map<string, { body: any; times: number }>(),
+  badSignatures: 0,
+};
+const departmentSecret = process.env.DEPARTMENT_SECRET ?? 'local-department-secret';
+app.post('/department/:code/notify', express.raw({ type: '*/*', limit: '5mb' }), (req, res) => {
+  const code = Number(req.params.code);
+  if (department.down.has(code)) throw new HttpError(503, 'department server is down');
+  const body = (req.body as Buffer).toString('utf8');
+  if (sign(sign(departmentSecret, `department:${code}`), body) !== req.header('x-signature')) {
+    department.badSignatures++;
+    throw new HttpError(401, 'bad signature');
+  }
+  const id = req.header('x-notice-id') ?? '';
+  const known = department.received.get(id);
+  if (known) known.times++;
+  else department.received.set(id, { body: JSON.parse(body), times: 1 });
+  res.status(known ? 200 : 201).json({ received: true, duplicate: Boolean(known) });
+});
+app.post('/admin/departments/down', express.json(), (req, res) => {
+  const { codes } = z.object({ codes: z.array(z.number().int()) }).parse(req.body);
+  department.down = new Set(codes);
+  res.json({ down: codes });
+});
+app.get('/admin/departments', (_req, res) => {
+  res.json({
+    down: [...department.down],
+    badSignatures: department.badSignatures,
+    notices: [...department.received.entries()].map(([id, v]) => ({ id, times: v.times, department: v.body.department, revision: v.body.revision, selected: v.body.selected.length, updated: v.body.updated.length, withdrawn: v.body.withdrawn.length })),
+  });
+});
+
 // For the people running a test: change the faults, and see what really happened.
 app.post('/admin/switches', (req, res) => {
   Object.assign(switches, z.object({
@@ -99,6 +134,9 @@ app.post('/admin/reset', (_req, res) => {
   for (const c of Object.values(channels)) {
     c.byKey.clear(); c.byId.clear(); c.window.clear(); c.duplicateAttempts = 0; c.rejected = 0;
   }
+  department.received.clear();
+  department.down.clear();
+  department.badSignatures = 0;
   res.json({ reset: true });
 });
 app.get('/admin/stats', (_req, res) => {
