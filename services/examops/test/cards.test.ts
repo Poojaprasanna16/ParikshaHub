@@ -175,6 +175,18 @@ describe('what others can see of a card', () => {
       expect(await as('allocation/runs')).toBe(403);
       expect(await as('admit-cards/live/report')).toBe(403);
       expect(await as('allocation/roster')).toBe(200);
+
+      // The people list is for the seating department, and leaves out private fields.
+      const people = async (role: 'evaluation' | 'allocation') =>
+        fetch(`${base}/admin/allocation/runs/${current.runId}/people?size=2`, {
+          headers: { authorization: `Bearer ${issueToken('test-token', { role, subject: role })}` },
+        });
+      expect((await people('evaluation')).status).toBe(403);
+      const listed = (await (await people('allocation')).json()) as any;
+      expect(listed.total).toBeGreaterThan(0);
+      expect(Object.keys(listed.items[0]).sort()).toEqual(
+        ['applicationNo', 'centre', 'choiceGot', 'choices', 'name', 'needsGroundFloor', 'needsScribe', 'seat', 'shift', 'shiftTime'].sort(),
+      );
     } finally {
       server.close();
     }

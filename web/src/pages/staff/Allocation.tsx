@@ -1,5 +1,6 @@
 import { CheckCircleOutlined, PlayCircleOutlined, TeamOutlined, UserDeleteOutlined, WarningOutlined, UserSwitchOutlined } from '@ant-design/icons';
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { BarsChart, DonutChart } from '../../components/charts';
 import {
   Alert,
@@ -26,6 +27,7 @@ import { staff } from './data';
 const DEMO = 'load-demo';
 
 export function Allocation() {
+  const navigate = useNavigate();
   const [cohort, setCohort] = useState(DEMO);
   const [size, setSize] = useState(5000);
   const [runId, setRunId] = useState<string>();
@@ -194,6 +196,15 @@ export function Allocation() {
             { title: 'Note', dataIndex: 'error' },
             { title: 'Official', dataIndex: 'committed', render: (c) => (c ? <Tag color="success">official</Tag> : '—') },
             { title: 'Requested', dataIndex: 'requestedAt', render: (t) => when(t) },
+            {
+              title: 'People',
+              dataIndex: 'id',
+              render: (id: string) => (
+                <Button size="small" onClick={(e) => { e.stopPropagation(); navigate(`/staff/runs/${id}`); }}>
+                  View
+                </Button>
+              ),
+            },
           ]}
         />
       </SectionCard>

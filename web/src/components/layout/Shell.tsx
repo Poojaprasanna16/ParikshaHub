@@ -31,6 +31,8 @@ function Shell({ who, items, title, loginPath }: { who: Who; items: Item[]; titl
   if (!token(who) || (who === 'staff' && !staffInfo())) return <Navigate to={loginPath} replace />;
   const allowed = items.filter((i) => !i.need || can(i.need));
   // A typed address for another department's page leads back to the overview.
+  // Pages below a menu item (such as a list of people) keep that item lit.
+  const selected = [...items].filter((i) => pathname === i.path || pathname.startsWith(i.path + '/')).sort((a, b) => b.path.length - a.path.length)[0]?.path ?? pathname;
   const refused = items.some((i) => i.path === pathname && i.need && !can(i.need));
 
   return (
@@ -42,7 +44,7 @@ function Shell({ who, items, title, loginPath }: { who: Who; items: Item[]; titl
         <Menu
           theme="dark"
           mode="inline"
-          selectedKeys={[pathname]}
+          selectedKeys={[selected]}
           items={allowed.map((i) => ({ key: i.path, icon: i.icon, label: <Link to={i.path}>{i.label}</Link> }))}
         />
       </Layout.Sider>

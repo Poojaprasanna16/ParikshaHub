@@ -2,6 +2,7 @@ import express from 'express';
 import { eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { handleErrors, HttpError, permit, traceRequests } from '@ph/shared';
+import { SHIFT_TIMES } from './card-pdf';
 import { cardRoutes, type CardDeps } from './card-routes';
 import { commitRun, requestRun, seedSynthetic, verifyRun } from './runs';
 import { allocationRuns } from './schema';
@@ -49,6 +50,42 @@ export function createApi(deps: CardDeps) {
              coalesce(s.n, 0) as candidates
         from recent r left join sizes s using (cohort) order by r.requested_at desc`);
     res.json(rows.rows);
+  });
+
+  /** Who is in the group this run was made for, and where this run seated them. */
+  app.get('/admin/allocation/runs/:id/people', seats, async (req, res) => {
+    const id = runId(req.params.id);
+    const { page, size, search } = z
+      .object({
+        page: z.coerce.number().int().min(1).default(1),
+        size: z.coerce.number().int().min(1).max(100).default(10),
+        search: z.string().max(50).default(''),
+      })
+      .parse(req.query);
+    const [run] = await db.select().from(allocationRuns).where(eq(allocationRuns.id, id));
+    if (!run) throw new HttpError(404, 'no such run');
+
+    const like = `%${search.replace(/[\\%_]/g, '\\$&')}%`;
+    const matches = search ? sql`and (c.name ilike ${like} or c.application_no ilike ${like})` : sql``;
+    const total = (
+      await db.execute(sql`select count(*)::int as n from candidates c where c.cohort = ${run.cohort} ${matches}`)
+    ).rows[0]!.n as number;
+    // Ordered by the table's own key, so a page of nine lakh people stays quick.
+    // No date of birth, phone or photo: staff here need only names and seats.
+    const rows = await db.execute(sql`
+      select c.application_no as "applicationNo", c.name,
+             array[c.district1, c.district2, c.district3] as choices,
+             c.needs_ground_floor as "needsGroundFloor", c.needs_scribe as "needsScribe",
+             a.centre_id as centre, a.shift, a.seat_no as seat, a.preference_rank as "choiceGot"
+        from candidates c
+        left join assignments a on a.run_id = ${id} and a.applicant_id = c.applicant_id
+       where c.cohort = ${run.cohort} ${matches}
+       order by c.applicant_id limit ${size} offset ${(page - 1) * size}`);
+    res.json({
+      run: { id: run.id, cohort: run.cohort, status: run.status, committed: run.committed },
+      total,
+      items: rows.rows.map((r: any) => ({ ...r, shiftTime: r.shift ? SHIFT_TIMES[r.shift as number] : null })),
+    });
   });
 
   app.get('/admin/allocation/runs/:id/districts', seats, async (req, res) => {

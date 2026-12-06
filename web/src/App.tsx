@@ -13,6 +13,7 @@ import { Allocation } from './pages/staff/Allocation';
 import { Applications } from './pages/staff/Applications';
 import { Exams } from './pages/staff/Exams';
 import { Overview } from './pages/staff/Overview';
+import { RunPeople } from './pages/staff/RunPeople';
 import { Settings } from './pages/staff/Settings';
 import { antdTheme } from './theme/antdTheme';
 
@@ -41,6 +42,7 @@ export function App() {
               <Route path="applications" element={<Applications />} />
               <Route path="allocation" element={<Allocation />} />
               <Route path="exams" element={<Exams />} />
+              <Route path="runs/:runId" element={<RunPeople />} />
               <Route path="accounts" element={<Accounts />} />
               <Route path="settings" element={<Settings />} />
             </Route>
