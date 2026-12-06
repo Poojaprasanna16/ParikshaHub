@@ -1,5 +1,5 @@
 import { FileImageOutlined, FileTextOutlined, KeyOutlined, ScanOutlined, SortAscendingOutlined } from '@ant-design/icons';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { BarsChart } from '../../components/charts';
 import {
   Alert,
@@ -20,6 +20,7 @@ import {
   Switch,
   Tag,
 } from '../../components/ui';
+import { imageUrl } from '../../lib/api';
 import { useAction, useLoad } from '../../lib/hooks';
 import { examLabel, labelText } from '../../lib/labels';
 import { can } from '../../lib/session';
@@ -95,6 +96,96 @@ function SheetGrid({ detail }: { detail: any }) {
           <div className="muted" style={{ fontSize: 9 }}>{c.accept || ' '}</div>
         </div>
       ))}
+    </div>
+  );
+}
+
+const W = 16;
+const H = 600;
+const CELL = 4;
+
+/** Draws a stored scan so staff can see what is wrong with it. 150 questions in 5 columns of 30; each bubble is a square. */
+function ScanViewer({ examId, sha256 }: { examId: string; sha256: string }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const [facts, setFacts] = useState<string[]>(['Loading the file...']);
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      const bytes = new Uint8Array(await (await fetch(await imageUrl(`/evaluation/admin/exams/${examId}/images/${sha256}/file`, 'staff'))).arrayBuffer());
+      if (!alive || !canvas.current) return;
+      const text = new TextDecoder('latin1').decode(bytes.subarray(0, 100));
+      const header = /^P5\n# sheet (\S+) ([123])\n(\d+) (\d+)\n255\n/.exec(text);
+      if (!header || Number(header[3]) !== W || Number(header[4]) !== H) {
+        setFacts([`The file is ${bytes.length} bytes and does not start with a valid sheet header, so no candidate number can be read. It was damaged on the way, or it is not a sheet.`]);
+        return;
+      }
+      const pixels = bytes.subarray(header[0].length);
+      const missing = W * H - pixels.length;
+      const info = [`Candidate printed on the sheet: ${header[1]}, shift ${header[2]}.`, `File size: ${bytes.length} bytes. A complete sheet has ${header[0].length + W * H}.`];
+      if (missing > 0) {
+        const lastQuestion = Math.floor(pixels.length / (W * CELL));
+        info.push(`The file is cut short by ${missing} bytes: it stops at question ${lastQuestion} of 150. Everything after that is missing (shown with red stripes).`);
+      }
+      const scale = 6;
+      const perColumn = 30;
+      const colW = W * scale + 14;
+      const ctx = canvas.current.getContext('2d')!;
+      canvas.current.width = colW * 5;
+      canvas.current.height = perColumn * CELL * scale + 16;
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, canvas.current.width, canvas.current.height);
+      let unsure = 0;
+      for (let q = 0; q < 150; q++) {
+        const col = Math.floor(q / perColumn);
+        const row = q % perColumn;
+        for (let o = 0; o < 4; o++) {
+          let total = 0;
+          let known = true;
+          for (let y = 0; y < CELL; y++) for (let x = 0; x < CELL; x++) {
+            const at = (q * CELL + y) * W + o * CELL + x;
+            if (at >= pixels.length) known = false;
+            else total += pixels[at]!;
+          }
+          const gx = col * colW + o * CELL * scale / 1 + 4;
+          const gy = row * CELL * scale + 8;
+          if (!known) {
+            ctx.fillStyle = '#ffccc7';
+            ctx.fillRect(gx, gy, CELL * scale - 2, CELL * scale - 2);
+            continue;
+          }
+          const dark = total / (CELL * CELL);
+          ctx.fillStyle = `rgb(${dark},${dark},${dark})`;
+          ctx.fillRect(gx, gy, CELL * scale - 2, CELL * scale - 2);
+          if (dark >= 80 && dark < 180) {
+            unsure++;
+            ctx.strokeStyle = '#fa8c16';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(gx - 1, gy - 1, CELL * scale, CELL * scale);
+            info.push(`Question ${q + 1}, option ${'ABCD'[o]}: the bubble is only half dark, so the machine cannot tell if it was meant as an answer (circled in orange).`);
+          }
+        }
+        if (row === 0) {
+          ctx.fillStyle = '#888';
+          ctx.font = '10px sans-serif';
+          ctx.fillText(`Q${q + 1}-${q + perColumn}`, col * colW + 4, 8);
+        }
+      }
+      if (missing <= 0 && unsure === 0) info.push('Nothing wrong was found in this file.');
+      setFacts(info);
+    })().catch((e) => alive && setFacts([`Could not load the file: ${e.message}`]));
+    return () => {
+      alive = false;
+    };
+  }, [examId, sha256]);
+  return (
+    <div className="stack">
+      <p className="muted">Black squares are filled bubbles. Each row of four squares is one question, options A, B, C, D from left to right. Questions run down the page in five columns.</p>
+      <canvas ref={canvas} style={{ maxWidth: '100%', border: '1px solid #d9d9d9' }} />
+      <ul>
+        {facts.map((f) => (
+          <li key={f}>{f}</li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -196,6 +287,7 @@ export function Exams() {
   const [reviewing, setReviewing] = useState<string>();
   const [answers, setAnswers] = useState('');
   const [viewing, setViewing] = useState<string>();
+  const [looking, setLooking] = useState<{ sha256: string; title: string }>();
   const [log, setLog] = useState<{ at: string; text: string }[]>([]);
   const note = (text: string) => setLog((l) => [{ at: new Date().toLocaleTimeString(), text }, ...l].slice(0, 8));
   const { busy, act } = useAction();
@@ -370,38 +462,57 @@ export function Exams() {
           pagination={{ pageSize: 5 }}
           empty="Nothing waiting"
           dataSource={[
-            ...(state.data?.review.sheets ?? []).map((r: any) => ({ key: r.applicationNo, who: r.applicationNo, problem: 'unreadable' })),
+            ...(state.data?.review.sheets ?? []).map((r: any) => ({
+              key: r.applicationNo,
+              who: r.applicationNo,
+              problem: 'unreadable',
+              file: r.imageSha256,
+              explain: 'The scanner found a bubble it could not judge (smudged or half erased), so it did not guess. Look at the sheet, then type the answers in.',
+            })),
             ...(state.data?.review.problemImages ?? []).map((r: any) => ({
               key: r.sha256,
-              who: r.applicationNo ?? r.sha256.slice(0, 12),
+              who: r.applicationNo ?? `file ${r.sha256.slice(0, 10)}`,
               problem: r.status,
               sha256: r.sha256,
+              file: r.sha256,
+              explain:
+                r.status === 'corrupt'
+                  ? `The file is damaged (${r.note ?? 'unknown damage'}). It cannot be read, and retrying will not fix it. Look at it, then dismiss it so the hub scans the sheet again.`
+                  : `A second, different image arrived for ${r.applicationNo}. The system cannot know which is true. Look at it, then dismiss the wrong one.`,
             })),
           ]}
           columns={[
             { title: 'Sheet', dataIndex: 'who' },
             { title: 'Problem', dataIndex: 'problem', render: (p) => <StatusTag value={p} /> },
+            { title: 'What is wrong, and what to do', dataIndex: 'explain' },
             {
               title: 'Action',
-              render: (_: unknown, row: any) =>
-                row.sha256 ? (
-                  <Popconfirm
-                    title="Set this image aside? The hub should scan the sheet again."
-                    onConfirm={() => after(() => staff(`/evaluation/admin/exams/${examId}/images/${row.sha256}/dismiss`, { note: 'dismissed by staff' }), 'Dismissed')}
-                  >
-                    <Button size="small">Dismiss</Button>
-                  </Popconfirm>
-                ) : (
-                  <Button
-                    size="small"
-                    onClick={() => {
-                      setReviewing(row.who);
-                      setAnswers('-'.repeat(150));
-                    }}
-                  >
-                    Enter answers
+              render: (_: unknown, row: any) => (
+                <Flex gap={8} wrap>
+                  <Button size="small" onClick={() => setLooking({ sha256: row.file, title: `${row.who}: ${row.problem}` })}>
+                    Look at file
                   </Button>
-                ),
+                  {row.sha256 ? (
+                    <Popconfirm
+                      title="Set this image aside? The hub should scan the sheet again."
+                      onConfirm={() => after(() => staff(`/evaluation/admin/exams/${examId}/images/${row.sha256}/dismiss`, { note: 'dismissed by staff' }), 'Dismissed')}
+                    >
+                      <Button size="small">Dismiss</Button>
+                    </Popconfirm>
+                  ) : (
+                    <Button
+                      size="small"
+                      type="primary"
+                      onClick={() => {
+                        setReviewing(row.who);
+                        setAnswers('-'.repeat(150));
+                      }}
+                    >
+                      Enter answers
+                    </Button>
+                  )}
+                </Flex>
+              ),
             },
           ]}
         />
@@ -442,6 +553,10 @@ export function Exams() {
           ]}
         />
       </SectionCard>
+
+      <Modal title={looking?.title ?? 'File'} open={Boolean(looking)} width={720} footer={null} destroyOnClose onCancel={() => setLooking(undefined)}>
+        {looking && <ScanViewer examId={examId} sha256={looking.sha256} />}
+      </Modal>
 
       <Modal title={`Sheet ${viewing ?? ''}`} open={Boolean(viewing)} width={900} footer={null} onCancel={() => setViewing(undefined)}>
         {detail.data ? (

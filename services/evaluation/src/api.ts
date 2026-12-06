@@ -216,6 +216,15 @@ export function createApi(options: ApiOptions) {
         .limit(500),
     });
   });
+  /** The stored scan itself, for staff to look at a damaged or unreadable sheet. */
+  app.get('/admin/exams/:examId/images/:sha256/file', sheetWork, async (req, res) => {
+    const [image] = await db
+      .select()
+      .from(images)
+      .where(and(eq(images.examId, id.parse(req.params.examId)), eq(images.sha256, hex.parse(req.params.sha256))));
+    if (!image) throw new HttpError(404, 'no such image');
+    res.type('application/octet-stream').send(await options.storage.get(image.objectKey));
+  });
   app.post('/admin/exams/:examId/review/:applicationNo', sheetWork, async (req, res) => {
     const { answers } = z.object({ answers: z.string().regex(/^[ABCD*-]{150}$/) }).parse(req.body);
     await reviewSheet(options, id.parse(req.params.examId), id.parse(req.params.applicationNo), answers);
