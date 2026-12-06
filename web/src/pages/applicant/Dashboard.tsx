@@ -36,7 +36,7 @@ export function Dashboard() {
 
   return (
     <div className="stack">
-      <PageHeader title={`Welcome, ${me.name}`} subtitle="This page refreshes by itself." />
+      <PageHeader title={`Welcome, ${me.name}`}  />
       <StatCards
         items={[
           { label: 'Application number', value: me.applicationNo, icon: <NumberOutlined />, tone: 'navy' },
