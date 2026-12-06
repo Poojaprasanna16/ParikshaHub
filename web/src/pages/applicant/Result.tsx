@@ -15,7 +15,7 @@ export function Result() {
         <Notice
           status="info"
           title={data.published ? 'No marks are recorded for you' : 'Marks are not published yet'}
-          subTitle="Nobody can see marks before the announced time. This page will update by itself."
+          subTitle="Nobody can see marks before the announced time."
         />
       </SectionCard>
     );

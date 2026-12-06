@@ -30,7 +30,7 @@ export function Overview() {
 
   return (
     <div className="stack">
-      <PageHeader title="Overview" subtitle="Where things stand now. This page updates by itself." />
+      <PageHeader title="Overview" subtitle="Where things stand now." />
       <StatCards
         items={[
           { label: 'Registered', value: registered, icon: <TeamOutlined />, tone: 'navy' },
