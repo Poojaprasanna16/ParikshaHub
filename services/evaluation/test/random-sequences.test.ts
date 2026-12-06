@@ -10,7 +10,7 @@ import { createDb, createStorage, decodeEvent, encodeSheet, generateSheet, Norma
 import { blockers, normalise, processImage, publishKey, receiveImage, registerBatch, scoreChunk, sha256, type Deps } from '../src/pipeline';
 
 const env = (name: string, fallback: string) => process.env[name] ?? fallback;
-const DB_URL = env('EVALUATION_TEST_DATABASE_URL', 'postgres://evaluation_test:evaluation_test@localhost:55432/evaluation_test');
+const DB_URL = env('EVALUATION_TEST_DATABASE_URL', 'postgres://parikshahub_evaluation_test:pariksha-evaluation-local@localhost:55432/parikshahub_evaluation_test');
 const { db, close } = createDb(DB_URL);
 const storage = createStorage({
   endpoint: env('S3_ENDPOINT', 'http://localhost:57070'),

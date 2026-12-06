@@ -57,6 +57,24 @@ Open **http://localhost:8000** for the web pages.
 | Scanning hub simulator | http://localhost:4002 |
 | RabbitMQ console (`pariksha` / `pariksha`) | http://localhost:15672 |
 
+### Database
+
+PostgreSQL 17, one database and one login per service, named after the project. Names and
+passwords come from [.env](.env) (dummy local values; `docker-compose.yml` has the same as
+defaults). Host port `55432`, for DBeaver or `psql`:
+
+| Service | Database and user | Password variable in `.env` |
+|---|---|---|
+| application | `parikshahub_application` | `APPLICATION_DB_PASSWORD` |
+| examops | `parikshahub_examops` | `EXAMOPS_DB_PASSWORD` |
+| evaluation | `parikshahub_evaluation` | `EVALUATION_DB_PASSWORD` |
+| results | `parikshahub_results` | `RESULTS_DB_PASSWORD` |
+| notification | `parikshahub_notification` | `NOTIFICATION_DB_PASSWORD` |
+
+Test databases end in `_test`. Change `DB_PREFIX` or a password in `.env`, then
+`docker compose --profile tools down -v` and `docker compose up -d --build --wait`: the
+databases are created only on an empty data volume (`infra/postgres/init.sh`).
+
 ### A walk through the pages
 
 1. **New user? Register**, then **Apply now**, then **Pay ₹500**.

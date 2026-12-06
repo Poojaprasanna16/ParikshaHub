@@ -7,7 +7,7 @@ import { commitRun, executeRun, onApplicationConfirmed, requestRun, seedCentres,
 import { allocationRuns, assignments, candidates } from '../src/schema';
 
 const DB_URL =
-  process.env.EXAMOPS_TEST_DATABASE_URL ?? 'postgres://examops_test:examops_test@localhost:55432/examops_test';
+  process.env.EXAMOPS_TEST_DATABASE_URL ?? 'postgres://parikshahub_examops_test:pariksha-examops-local@localhost:55432/parikshahub_examops_test';
 const { db, close } = createDb(DB_URL);
 const clock = { now: async () => new Date() } as Clock;
 const COHORT = 'load-test';

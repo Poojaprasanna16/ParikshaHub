@@ -23,7 +23,7 @@ import { commitRun, executeRun, requestRun, seedCentres, seedSynthetic } from '.
 import { admitCards } from '../src/schema';
 
 const env = (name: string, fallback: string) => process.env[name] ?? fallback;
-const DB_URL = env('EXAMOPS_TEST_DATABASE_URL', 'postgres://examops_test:examops_test@localhost:55432/examops_test');
+const DB_URL = env('EXAMOPS_TEST_DATABASE_URL', 'postgres://parikshahub_examops_test:pariksha-examops-local@localhost:55432/parikshahub_examops_test');
 const { db, close } = createDb(DB_URL);
 const storage = createStorage({
   endpoint: env('S3_ENDPOINT', 'http://localhost:57070'),

@@ -22,7 +22,7 @@ import {
 } from '../src';
 
 const env = (name: string, fallback: string) => process.env[name] ?? fallback;
-const DB_URL = env('TEST_DATABASE_URL', 'postgres://shared_test:shared_test@localhost:55432/shared_test');
+const DB_URL = env('TEST_DATABASE_URL', 'postgres://parikshahub_shared_test:pariksha-shared_test-local@localhost:55432/parikshahub_shared_test');
 const AMQP_URL = env('RABBITMQ_URL', 'amqp://pariksha:pariksha@localhost:55672');
 const REDIS_URL = env('REDIS_URL', 'redis://localhost:56379');
 
