@@ -99,6 +99,86 @@ function SheetGrid({ detail }: { detail: any }) {
   );
 }
 
+/** The pop-up for one sheet, in plain words: what was marked, what the key says, and why the marks are what they are. */
+function SheetDetail({ d }: { d: any }) {
+  const answers: string = d.answers ?? '';
+  const keyed = (d.key ?? []) as { accept: string[]; dropped?: boolean }[];
+  let right = 0, wrong = 0, blank = 0;
+  keyed.forEach((q, i) => {
+    const a = answers[i] ?? '-';
+    if (q.dropped) return;
+    if (a === '-') blank++;
+    else if (q.accept.includes(a)) right++;
+    else wrong++;
+  });
+  const changes = d.changes.flatMap((c: any) => c.questions.map((q: any) => ({ ...q, versions: `${c.fromKeyVersion} to ${c.toKeyVersion}` })));
+  return (
+    <div className="stack">
+      {!d.answers ? (
+        <Alert type="warning" showIcon title="The scanner could not read this sheet, so it has no answers yet. Use Enter answers under Needs a person." />
+      ) : !d.keyVersion ? (
+        <Alert type="info" showIcon title="No answer key has been published yet, so nothing is marked. Publish a provisional key first." />
+      ) : (
+        <Alert
+          type="info"
+          showIcon
+          title={`With answer key version ${d.keyVersion}: ${right} right, ${wrong} wrong, ${blank} left blank.`}
+          description={`Marks = ${right} right x 1, minus ${wrong} wrong x 0.25, blank counts 0. So ${right} - ${(wrong * 0.25).toFixed(2)} = ${(right - wrong * 0.25).toFixed(2)} (a dropped question gives everyone +1 on top).`}
+        />
+      )}
+      {d.answers && (
+        <>
+          <p>
+            <strong>The answer sheet.</strong> Each box is one question. Top: question number. <strong>Middle, bold: what the candidate marked.</strong> Bottom: the correct answer in the key.
+          </p>
+          <div>
+            <Tag color="success">green: marked the right answer</Tag> <Tag color="error">red: wrong, loses 0.25</Tag> <Tag>grey: left blank, 0</Tag>{' '}
+            <Tag color="blue">blue: question dropped, everyone gets +1</Tag> <Tag color="warning">orange: two bubbles filled, counted wrong</Tag>
+          </div>
+          <SheetGrid detail={d} />
+        </>
+      )}
+      <div>
+        <strong>Marks of this candidate, for each answer key.</strong> <span className="muted">The key can be revised, so there can be more than one row. Old rows are kept.</span>
+      </div>
+      <DataTable
+        rowKey={(r: any) => `${r.keyVersion}-${r.normalisationVersion}`}
+        pagination={false}
+        size="small"
+        dataSource={d.marks}
+        empty="Not marked yet"
+        columns={[
+          { title: 'Answer key version', dataIndex: 'keyVersion' },
+          { title: 'Right answers', dataIndex: 'correct' },
+          { title: 'Wrong answers', dataIndex: 'wrong' },
+          { title: 'Marks (right minus 0.25 per wrong)', dataIndex: 'raw' },
+          { title: 'Final marks after shift adjustment', dataIndex: 'normalised', render: (v: number | null) => v ?? 'not yet: waits until every sheet is read and scored' },
+        ]}
+      />
+      {changes.length > 0 && (
+        <>
+          <div>
+            <strong>Why the marks changed when the key was revised.</strong> <span className="muted">Only questions where the key changed and this candidate is affected.</span>
+          </div>
+          <DataTable
+            rowKey={(r: any) => `${r.versions}-${r.question}`}
+            pagination={false}
+            size="small"
+            dataSource={changes}
+            columns={[
+              { title: 'Question number', dataIndex: 'question' },
+              { title: 'Candidate marked', dataIndex: 'yourAnswer' },
+              { title: 'What changed in the key', dataIndex: 'reason' },
+              { title: 'Marks for this question before', dataIndex: 'marksBefore' },
+              { title: 'Marks for this question now', dataIndex: 'marksAfter' },
+            ]}
+          />
+        </>
+      )}
+    </div>
+  );
+}
+
 /** Marks grouped into bands of ten for the chart. */
 function histogram(marks: { normalised: number }[]) {
   const bands = new Map<number, number>();
@@ -365,46 +445,7 @@ export function Exams() {
 
       <Modal title={`Sheet ${viewing ?? ''}`} open={Boolean(viewing)} width={900} footer={null} onCancel={() => setViewing(undefined)}>
         {detail.data ? (
-          <div className="stack">
-            <p className="muted">
-              Shift {detail.data.shift}. Each box: question number, the candidate's answer (bold), the accepted answer under it.
-              {detail.data.keyVersion ? ` Key version ${detail.data.keyVersion}.` : ' No key yet, so nothing is marked.'}
-            </p>
-            <div>
-              <Tag color="success">green = right</Tag> <Tag color="error">red = wrong (-0.25)</Tag> <Tag>grey = blank (0)</Tag> <Tag color="blue">blue = dropped (+1 for all)</Tag> <Tag color="warning">orange = two bubbles (wrong)</Tag>
-            </div>
-            {detail.data.answers ? <SheetGrid detail={detail.data} /> : <Alert type="warning" showIcon title="The scanner could not read this sheet, so it has no answers yet." />}
-            <DataTable
-              rowKey={(r: any) => `${r.keyVersion}-${r.normalisationVersion}`}
-              pagination={false}
-              size="small"
-              dataSource={detail.data.marks}
-              empty="Not marked yet"
-              columns={[
-                { title: 'Key version', dataIndex: 'keyVersion' },
-                { title: 'Correct', dataIndex: 'correct' },
-                { title: 'Wrong', dataIndex: 'wrong' },
-                { title: 'Marks before adjusting', dataIndex: 'raw' },
-                { title: 'Final marks', dataIndex: 'normalised', render: (v: number | null) => v ?? 'not yet' },
-              ]}
-            />
-            {detail.data.changes.flatMap((c: any) => c.questions.map((q: any) => ({ ...q, versions: `${c.fromKeyVersion} to ${c.toKeyVersion}` }))).length > 0 && (
-              <DataTable
-                rowKey={(r: any) => `${r.versions}-${r.question}`}
-                pagination={false}
-                size="small"
-                dataSource={detail.data.changes.flatMap((c: any) => c.questions.map((q: any) => ({ ...q, versions: `${c.fromKeyVersion} to ${c.toKeyVersion}` })))}
-                columns={[
-                  { title: 'Question', dataIndex: 'question' },
-                  { title: 'Answer', dataIndex: 'yourAnswer' },
-                  { title: 'Why it changed', dataIndex: 'reason' },
-                  { title: 'Key versions', dataIndex: 'versions' },
-                  { title: 'Before', dataIndex: 'marksBefore' },
-                  { title: 'After', dataIndex: 'marksAfter' },
-                ]}
-              />
-            )}
-          </div>
+          <SheetDetail d={detail.data} />
         ) : (
           <p>Loading...</p>
         )}
