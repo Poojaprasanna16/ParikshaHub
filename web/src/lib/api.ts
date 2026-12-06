@@ -39,6 +39,9 @@ async function send(path: string, { as, method, body, file }: Options) {
 
 export const request = async <T = any>(path: string, options: Options = {}): Promise<T> => (await send(path, options)).json();
 
+/** Fetches a protected image and returns a link the page can show. */
+export const imageUrl = async (path: string, as: Who) => URL.createObjectURL(await (await send(path, { as })).blob());
+
 export async function download(path: string, as: Who, filename: string) {
   const link = document.createElement('a');
   link.href = URL.createObjectURL(await (await send(path, { as })).blob());

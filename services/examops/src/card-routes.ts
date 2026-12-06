@@ -5,7 +5,7 @@ import type { Redis } from 'ioredis';
 import { HttpError, permit, requireRole, verifySignature } from '@ph/shared';
 import { SHIFT_TIMES } from './card-pdf';
 import { discardTrialCards, replacePhoto, requeuePending, TRIAL, type Cards } from './cards';
-import { admitCards, allocationRuns, assignments, candidates, centres } from './schema';
+import { admitCards, allocationRuns, assignments, candidatePhotos, candidates, centres } from './schema';
 
 export interface CardDeps extends Cards {
   redis: Redis;
@@ -50,12 +50,14 @@ export function cardRoutes(deps: CardDeps) {
   open.get('/me/admit-card', async (req, res) => {
     const applicantId = me(req);
     const card = await currentCard(applicantId);
+    const [photo] = await db.select().from(candidatePhotos).where(eq(candidatePhotos.applicantId, applicantId));
+    const hasPhoto = Boolean(photo);
     if (!card) {
       const [known] = await db
         .select()
         .from(candidates)
         .where(and(eq(candidates.cohort, 'live'), eq(candidates.applicantId, applicantId)));
-      return void res.json({ state: known ? 'awaiting-allocation' : 'not-confirmed' });
+      return void res.json({ state: known ? 'awaiting-allocation' : 'not-confirmed', hasPhoto });
     }
     const [seat] = await db
       .select()
@@ -64,6 +66,7 @@ export function cardRoutes(deps: CardDeps) {
       .where(and(eq(assignments.runId, card.runId), eq(assignments.applicantId, applicantId)));
     res.json({
       state: card.status === 'ready' ? 'ready' : 'generating',
+      hasPhoto,
       version: card.version,
       centre: seat!.centres.id,
       district: seat!.centres.district,
@@ -76,6 +79,13 @@ export function cardRoutes(deps: CardDeps) {
     const card = await currentCard(me(req));
     if (card?.status !== 'ready') throw new HttpError(404, 'your admit card is not ready yet');
     res.type('application/pdf').send(await storage.get(card.objectKey!));
+  });
+
+  /** The applicant's own photo, so they can see what was saved. */
+  open.get('/me/photo', async (req, res) => {
+    const [photo] = await db.select().from(candidatePhotos).where(eq(candidatePhotos.applicantId, me(req)));
+    if (!photo) throw new HttpError(404, 'no photo uploaded yet');
+    res.type(photo.contentType).send(await storage.get(photo.objectKey));
   });
 
   open.put('/me/photo', express.raw({ type: ['image/jpeg', 'image/png'], limit: '1mb' }), async (req, res) => {
