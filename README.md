@@ -23,6 +23,7 @@ Needs only a container runtime.
 docker compose up -d --build --wait         # start everything
 docker compose run --rm test                # type check and tests
 docker compose run --rm --no-deps scenario 1 --seed 42  # scenario 1 (payment)
+docker compose run --rm --no-deps scenario demo-data    # about 40 realistic applicants with Indian names
 docker compose run --rm --no-deps scenario 7 --seed 42  # broken and repeated uploads
 docker compose run --rm --no-deps scenario 10 --seed 42 # revised answer key
 docker compose run --rm --no-deps scenario 11 --seed 42 # scoring worker killed while re-scoring

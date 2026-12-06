@@ -2,7 +2,7 @@
 // random generator. The seed fixes every choice a scenario makes; identity
 // numbers also carry a run ID so the same seed can be replayed on a live system.
 import { randomUUID } from 'node:crypto';
-import { issueToken, requireEnv } from '@ph/shared';
+import { indianName, issueToken, requireEnv } from '@ph/shared';
 
 export interface Applicant {
   applicationNo: string;
@@ -63,7 +63,7 @@ export function createContext(seed: number) {
       const first = int(1, 28);
       const account = await send('POST', `${api}/registrations`, {
         aadhaarNumber: `${int(2, 9)}${int(10000, 99999)}${int(100000, 999999)}`,
-        name: 'Demo Applicant',
+        name: indianName(int(0, 2399)),
         dateOfBirth: `${int(1985, 2005)}-0${int(1, 9)}-1${int(0, 9)}`,
         phone: `9${int(100000000, 999999999)}`,
         password: 'scenario-password',

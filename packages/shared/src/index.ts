@@ -13,3 +13,4 @@ export * from './schema';
 export * from './sheet';
 export * from './storage';
 export * from './trace';
+export * from './names';

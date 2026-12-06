@@ -1,6 +1,7 @@
 // Usage: run.ts <scenario number | all> [--seed N]
 import { parseArgs } from 'node:util';
 import { createContext } from './context';
+import { demoData } from './demo-data';
 import { checkInvariants } from './invariants';
 import * as s01 from './s01-payment';
 import * as s02 from './s02-allocation';
@@ -14,6 +15,11 @@ const scenarios: Record<string, { title: string; run: typeof s01.run }> = { '1':
 const { positionals, values } = parseArgs({ allowPositionals: true, options: { seed: { type: 'string' } } });
 const which = positionals[0] ?? 'all';
 const seed = values.seed ? Number(values.seed) : Date.now() % 1_000_000;
+// `demo-data` fills the system with realistic applicants. It is not a scenario.
+if (which === 'demo-data') {
+  await demoData(createContext(values.seed ? Number(values.seed) : 1));
+  process.exit(0);
+}
 const ids = which === 'all' ? Object.keys(scenarios) : [which];
 
 let failed = 0;

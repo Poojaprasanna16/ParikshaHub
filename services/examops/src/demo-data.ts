@@ -1,5 +1,6 @@
 // Deterministic demo data: the same inputs always produce the same rows.
 import { createHash } from 'node:crypto';
+import { indianName } from '@ph/shared';
 import type { Centre } from './allocate';
 
 const hash = (key: string) => createHash('sha256').update(key).digest();
@@ -29,7 +30,7 @@ export function syntheticCandidate(seed: number, index: number) {
   return {
     applicantId: `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`,
     applicationNo: `LOAD${String(index).padStart(7, '0')}`,
-    name: `Synthetic ${index}`,
+    name: indianName(h.readUInt32BE(4)),
     dateOfBirth: `${1985 + (h[20]! % 20)}-0${1 + (h[21]! % 9)}-1${h[22]! % 10}`,
     // Many share a second, so the tie-break is exercised.
     appliedAt: new Date(Date.UTC(2026, 0, 1) + (h.readUInt32BE(24) % 2_592_000) * 1000).toISOString(),
