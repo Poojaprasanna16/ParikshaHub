@@ -36,6 +36,7 @@ export const PERMISSIONS = {
   'marks.view': ['evaluation', 'publication'],
   'results.publish': ['publication'],
   'staff.manage': [],
+  'settings.manage': [],
   'system.test': [],
 } satisfies Record<string, readonly Department[]>;
 export type Permission = keyof typeof PERMISSIONS;

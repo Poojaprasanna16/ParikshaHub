@@ -57,3 +57,9 @@ export const staffUsers = pgTable('staff_users', {
   passwordHash: text('password_hash').notNull(),
   active: boolean('active').notNull().default(true),
 });
+
+/** Small switches the administrator can change, such as the closing date. */
+export const settings = pgTable('settings', {
+  key: text('key').primaryKey(),
+  value: text('value').notNull(),
+});

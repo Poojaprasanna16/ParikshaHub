@@ -16,6 +16,7 @@ import {
 } from '@ph/shared';
 import type { Gateway, PaymentResult } from './gateway-client';
 import { applicants, paymentOrders, refunds } from './schema';
+import { assertOpen } from './settings';
 
 export const EXAM_FEE_PAISE = 500_00;
 
@@ -103,6 +104,11 @@ export async function payExamFee(deps: Deps, applicantId: string): Promise<'paid
   if (applicant.feeStatus === 'not_applied') throw new HttpError(409, 'apply for the exam first');
   if (applicant.feeStatus === 'waived') throw new HttpError(409, 'fee is waived');
   if (applicant.feeStatus === 'paid') return 'paid';
+
+  // After the closing date nobody starts a payment. One already started may be tried
+  // again, and the reconciler settles it either way.
+  const [started] = await db.select({ id: paymentOrders.id }).from(paymentOrders).where(eq(paymentOrders.applicantId, applicantId));
+  if (!started) await assertOpen(db, deps.clock);
 
   // Committed before the gateway is called, so a crash leaves an order the reconciler can ask about.
   const soon = sql`now() + interval '5 seconds'`;

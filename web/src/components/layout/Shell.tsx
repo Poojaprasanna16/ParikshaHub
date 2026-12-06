@@ -6,6 +6,7 @@ import {
   HomeOutlined,
   IdcardOutlined,
   LogoutOutlined,
+  CalendarOutlined,
   ScanOutlined,
   SolutionOutlined,
   TeamOutlined,
@@ -97,6 +98,7 @@ export function StaffShell() {
         { path: '/staff/applications', label: 'Applications', icon: <TeamOutlined />, need: 'applications.view' },
         { path: '/staff/allocation', label: 'Seats and admit cards', icon: <FileDoneOutlined />, need: 'seats.manage' },
         { path: '/staff/exams', label: 'Scanning and marks', icon: <ScanOutlined />, need: 'marks.view' },
+        { path: '/staff/settings', label: 'Application window', icon: <CalendarOutlined />, need: 'settings.manage' },
         { path: '/staff/accounts', label: 'Staff accounts', icon: <SolutionOutlined />, need: 'staff.manage' },
       ]}
     />

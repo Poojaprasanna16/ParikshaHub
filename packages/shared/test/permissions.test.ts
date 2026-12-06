@@ -14,6 +14,6 @@ describe('permissions', () => {
   });
 
   it('keeps account management and fault switches to the administrator', () => {
-    expect(DEPARTMENTS.some((d) => may(d, 'staff.manage') || may(d, 'system.test'))).toBe(false);
+    expect(DEPARTMENTS.some((d) => may(d, 'staff.manage') || may(d, 'system.test') || may(d, 'settings.manage'))).toBe(false);
   });
 });

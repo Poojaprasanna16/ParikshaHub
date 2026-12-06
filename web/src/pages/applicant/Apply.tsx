@@ -2,6 +2,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Alert, Button, Checkbox, Col, Form, PageHeader, Result, Row, SectionCard, Select, Spin } from '../../components/ui';
 import { request } from '../../lib/api';
 import { useAction, useLoad } from '../../lib/hooks';
+import { getWindow, when } from '../../lib/settings';
 import { getMe } from './data';
 
 const DISTRICTS = Array.from({ length: 30 }, (_, i) => ({ value: i + 1, label: `District ${i + 1}` }));
@@ -9,14 +10,23 @@ const ORDER = ['First choice', 'Second choice', 'Third choice'];
 
 export function Apply() {
   const { data: me, error } = useLoad(getMe);
+  const { data: window } = useLoad(getWindow);
   const { busy, act } = useAction();
   const navigate = useNavigate();
-  if (!me) return error ? <Alert type="error" title={error} /> : <Spin />;
+  if (!me || !window) return error ? <Alert type="error" title={error} /> : <Spin />;
 
   if (me.feeStatus !== 'not_applied') {
     return (
       <SectionCard>
         <Result status="success" title="You have already applied" extra={<Link to="/me">Go to my dashboard</Link>} />
+      </SectionCard>
+    );
+  }
+
+  if (!window.open) {
+    return (
+      <SectionCard>
+        <Result status="warning" title="Applications are closed" subTitle={`The last date was ${when(window.closesAt!)}.`} extra={<Link to="/me">Go to my dashboard</Link>} />
       </SectionCard>
     );
   }

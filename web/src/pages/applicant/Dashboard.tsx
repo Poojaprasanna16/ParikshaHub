@@ -3,13 +3,14 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Alert, Button, Col, Descriptions, PageHeader, Row, SectionCard, Spin, StatCards, StatusTag, Steps } from '../../components/ui';
 import { request } from '../../lib/api';
 import { useAction, useLoad } from '../../lib/hooks';
+import { getWindow, when } from '../../lib/settings';
 import { getCard, getMarks, getMe } from './data';
 
 export function Dashboard() {
   const { data, error, reload } = useLoad(
     async () => {
-      const [me, card, marks] = await Promise.all([getMe(), getCard(), getMarks().catch(() => ({ published: false }))]);
-      return { me, card, marks };
+      const [me, card, marks, window] = await Promise.all([getMe(), getCard(), getMarks().catch(() => ({ published: false })), getWindow()]);
+      return { me, card, marks, window };
     },
     [],
     4000,
@@ -18,7 +19,7 @@ export function Dashboard() {
   const navigate = useNavigate();
 
   if (!data) return error ? <Alert type="error" title={error} /> : <Spin />;
-  const { me, card, marks } = data;
+  const { me, card, marks, window } = data;
   const applied = me.feeStatus !== 'not_applied';
   const confirmed = me.feeStatus === 'paid' || me.feeStatus === 'waived';
   const seated = Boolean(card.centre);
@@ -58,8 +59,9 @@ export function Dashboard() {
             <div>
               <h3>Saptagiri State Recruitment Examination</h3>
               <p className="muted">Written exam, 150 questions. Fee ₹500, free for SC, ST and PWD.</p>
+              {window.closesAt && <p className="muted">{window.open ? 'Last date' : 'Closed on'}: {when(window.closesAt)}</p>}
             </div>
-            <Button type="primary" size="large" onClick={() => navigate('/me/apply')}>
+            <Button type="primary" size="large" disabled={!window.open} onClick={() => navigate('/me/apply')}>
               Apply now
             </Button>
           </div>
