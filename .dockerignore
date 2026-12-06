@@ -3,3 +3,7 @@
 .env
 .env.*
 *.log
+
+# The backend image never needs the web pages or build output.
+web
+**/dist
