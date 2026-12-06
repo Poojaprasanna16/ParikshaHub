@@ -171,6 +171,8 @@ paths:
     post: { summary: Resolve one review item, security: [{ bearer: [] }], tags: [evaluation], parameters: [{ name: examId, in: path, required: true, schema: { type: string } }, { name: applicationNo, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Ok' } } }
   /admin/exams/{examId}/alerts:
     get: { summary: Corrupt or conflicting images, security: [{ bearer: [] }], tags: [evaluation], parameters: [{ name: examId, in: path, required: true, schema: { type: string } }], responses: { '200': { description: Alerts } } }
+  /admin/exams/{examId}/images/{sha256}/file:
+    get: { summary: The stored scan itself (staff only), security: [{ bearer: [] }], tags: [evaluation], parameters: [{ name: examId, in: path, required: true, schema: { type: string } }, { name: sha256, in: path, required: true, schema: { type: string } }], responses: { '200': { description: PGM image }, '404': { description: Not found } } }
   /admin/exams/{examId}/images/{sha256}/dismiss:
     post: { summary: Dismiss one of two conflicting images, security: [{ bearer: [] }], tags: [evaluation], parameters: [{ name: examId, in: path, required: true, schema: { type: string } }, { name: sha256, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Ok' } } }
   /admin/exams/{examId}/publication:
