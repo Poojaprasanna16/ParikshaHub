@@ -54,7 +54,6 @@ x-application-env: &application-env
   ALLOW_TIME_TRAVEL: "true"
   ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin-demo-password}
   IDENTITY_SECRET: ${IDENTITY_SECRET:-local-identity-secret}
-  STAFF_DEMO_PASSWORD: ${STAFF_DEMO_PASSWORD:-staff-demo-password}
 
 services:
   postgres:

@@ -23,7 +23,7 @@ Needs only a container runtime.
 docker compose up -d --build --wait         # start everything
 docker compose run --rm test                # type check and tests
 docker compose run --rm --no-deps scenario 1 --seed 42  # scenario 1 (payment)
-docker compose run --rm --no-deps scenario demo-data    # about 40 realistic applicants with Indian names
+docker compose run --rm --no-deps scenario demo-data    # 10 demo applicants with Indian names (password demo-password)
 docker compose run --rm --no-deps scenario 7 --seed 42  # broken and repeated uploads
 docker compose run --rm --no-deps scenario 10 --seed 42 # revised answer key
 docker compose run --rm --no-deps scenario 11 --seed 42 # scoring worker killed while re-scoring
@@ -40,11 +40,7 @@ Open **http://localhost:8000** for the web pages.
 | Sign in | Details |
 |---|---|
 | Applicant | register on the page (made-up Aadhaar number), then use the application number and your password |
-| Administrator | `admin` / `admin-demo-password` (everything, and staff accounts) |
-| Applications and Finance | `applications` / `staff-demo-password` |
-| Examination Centres | `centres` / `staff-demo-password` |
-| Evaluation | `evaluation` / `staff-demo-password` |
-| Result Publication | `publication` / `staff-demo-password` |
+| Administrator (all staff pages) | `admin` / `admin-demo-password` |
 
 | Service | URL |
 |---|---|

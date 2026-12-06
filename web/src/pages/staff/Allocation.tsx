@@ -1,213 +1,155 @@
-import { CheckCircleOutlined, PlayCircleOutlined, TeamOutlined, UserDeleteOutlined, WarningOutlined, UserSwitchOutlined } from '@ant-design/icons';
-import { useState } from 'react';
+import { CheckCircleOutlined, PlayCircleOutlined, TeamOutlined, UserDeleteOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
-import { BarsChart, DonutChart } from '../../components/charts';
-import {
-  Alert,
-  Button,
-  Col,
-  DataTable,
-  Flex,
-  InputNumber,
-  PageHeader,
-  Popconfirm,
-  Progress,
-  Row,
-  SectionCard,
-  Select,
-  StatCards,
-  StatusTag,
-  Tag,
-} from '../../components/ui';
+import { DonutChart } from '../../components/charts';
+import { Alert, Button, Col, Flex, PageHeader, Popconfirm, Progress, Row, SectionCard, Spin, StatCards, Steps } from '../../components/ui';
 import { useAction, useLoad } from '../../lib/hooks';
-import { groupLabel, labelText } from '../../lib/labels';
 import { getWindow, when } from '../../lib/settings';
 import { staff } from './data';
 
-const DEMO = 'load-demo';
+const COHORT = 'live';
 
 export function Allocation() {
   const navigate = useNavigate();
-  const [cohort, setCohort] = useState(DEMO);
-  const [size, setSize] = useState(5000);
-  const [runId, setRunId] = useState<string>();
   const { busy, act } = useAction();
   const window = useLoad(getWindow, [], 10000);
   const runs = useLoad(() => staff<any[]>('/examops/admin/allocation/runs'), [], 3000);
 
-  const mine = (runs.data ?? []).filter((r) => r.cohort === cohort);
-  const selected = mine.find((r) => r.id === runId) ?? mine[0];
+  const mine = (runs.data ?? []).filter((r) => r.cohort === COHORT);
+  const latest = mine[0];
   const official = mine.find((r) => r.committed);
+  const shown = official ?? latest;
 
-  const report = useLoad(
-    async () => {
-      if (selected?.status !== 'done') return undefined;
-      const [verify, districts] = await Promise.all([
-        staff(`/examops/admin/allocation/runs/${selected.id}/verify`),
-        staff<any[]>(`/examops/admin/allocation/runs/${selected.id}/districts`),
-      ]);
-      return { verify, districts };
-    },
-    [selected?.id, selected?.status],
+  const result = useLoad(
+    async () => (shown?.status === 'done' ? staff(`/examops/admin/allocation/runs/${shown.id}/verify`) : undefined),
+    [shown?.id, shown?.status],
   );
-  const cards = useLoad(() => staff(`/examops/admin/admit-cards/${cohort}/report`), [cohort], 3000);
-  const v = report.data?.verify;
+  const cards = useLoad(() => staff(`/examops/admin/admit-cards/${COHORT}/report`), [], 3000);
+  const v = result.data;
   const totalCards = cards.data ? cards.data.ready + cards.data.pending : 0;
 
-  const run = () =>
-    act(async () => {
-      const { runId } = await staff('/examops/admin/allocation/runs', { cohort });
-      setRunId(runId);
-      await runs.reload();
-    }, 'Allocation started');
+  const step = official ? (totalCards && cards.data.pending === 0 ? 4 : 3) : v ? 2 : shown ? 1 : 0;
 
+  if (!runs.data) return <Spin />;
   return (
     <div className="stack">
       <PageHeader
         title="Seats and admit cards"
-        subtitle="Run as often as you like. The same input always gives the same seating."
-        extra={
-          <Flex gap={8} wrap>
-            <Select
-              value={cohort}
-              onChange={(value) => {
-                setCohort(value);
-                setRunId(undefined);
-              }}
-              style={{ width: 240 }}
-              options={[
-                { value: DEMO, label: 'Demo group (generated people)' },
-                { value: 'live', label: 'Real applications (from this site)' },
-              ]}
-            />
-            <Button type="primary" icon={<PlayCircleOutlined />} loading={busy} onClick={run}>
-              Run allocation
-            </Button>
-          </Flex>
-        }
+        subtitle="Give every candidate a centre, shift and seat. You can try it as often as you like before making it final."
       />
+      <SectionCard>
+        <Steps current={step} items={['Run allocation', 'Check the result', 'Make it final', 'Admit cards ready'].map((title) => ({ title }))} />
+      </SectionCard>
 
-      {cohort === DEMO && (
-        <SectionCard title="Demo applicants">
-          <Flex gap={8} wrap align="center">
-            <InputNumber min={1} max={100000} value={size} onChange={(n) => setSize(n ?? 1)} style={{ width: 160 }} />
-            <Button
-              loading={busy}
-              onClick={() => act(() => staff(`/examops/admin/cohorts/${DEMO}/synthetic`, { seed: 1, from: 0, count: size }), `${size} demo applicants ready`)}
-            >
-              Create
-            </Button>
-          </Flex>
-        </SectionCard>
-      )}
-      {cohort === 'live' && !official && window.data && (
+      {window.data && !official && (
         <Alert
           type={window.data.open ? 'warning' : 'success'}
           showIcon
           title={
             window.data.open
-              ? 'Applications are still open. People who apply after this is made official get no seat, so wait for the closing date.'
-              : `Applications closed on ${when(window.data.closesAt!)}. It is safe to allocate.`
+              ? 'Applications are still open. Anyone who applies after the seating is final gets no seat, so wait for the last date.'
+              : `Applications closed on ${when(window.data.closesAt!)}. It is safe to allot seats.`
           }
         />
       )}
+
+      <SectionCard
+        title="1. Run allocation"
+        extra={
+          <Button
+            type="primary"
+            icon={<PlayCircleOutlined />}
+            loading={busy}
+            disabled={Boolean(official)}
+            onClick={() =>
+              act(async () => {
+                await staff('/examops/admin/allocation/runs', { cohort: COHORT });
+                await runs.reload();
+              }, 'Started. The result appears below in a few seconds.')
+            }
+          >
+            {shown ? 'Run again' : 'Run allocation'}
+          </Button>
+        }
+      >
+        {official ? (
+          <span>The seating is final. It cannot be run again.</span>
+        ) : shown ? (
+          <span>
+            {shown.status === 'queued' && 'Working…'}
+            {shown.status === 'failed' && `It could not seat everyone: ${shown.error}`}
+            {shown.status === 'done' && 'Finished. Check the result below.'}
+          </span>
+        ) : (
+          <span className="muted">Not run yet. This uses everyone who has paid or has the fee waived.</span>
+        )}
+      </SectionCard>
 
       {v && (
         <>
           <StatCards
             items={[
-              { label: 'Seated', value: v.assigned, icon: <TeamOutlined />, tone: 'success' },
-              { label: 'Without a seat', value: v.unseated, icon: <UserDeleteOutlined />, tone: v.unseated ? 'danger' : 'navy' },
-              { label: 'Overfilled shifts', value: v.overfilled, icon: <WarningOutlined />, tone: v.overfilled ? 'danger' : 'navy' },
-              { label: 'Ground-floor needs unmet', value: v.accessibilityUnmet, icon: <UserSwitchOutlined />, tone: v.accessibilityUnmet ? 'danger' : 'navy' },
+              { label: 'Candidates given a seat', value: v.assigned, icon: <TeamOutlined />, tone: 'success' },
+              { label: 'Candidates left without a seat', value: v.unseated, icon: <UserDeleteOutlined />, tone: v.unseated ? 'danger' : 'navy' },
             ]}
           />
           <Row gutter={[16, 16]}>
-            <Col xs={24} lg={8}>
-              <SectionCard title="Which choice they got">
+            <Col xs={24} lg={12}>
+              <SectionCard title="Which district choice they got">
                 <DonutChart
                   data={[
-                    ['First', 1],
-                    ['Second', 2],
-                    ['Third', 3],
-                    ['Other', 0],
+                    ['First choice', 1],
+                    ['Second choice', 2],
+                    ['Third choice', 3],
+                    ['Another district', 0],
                   ].map(([name, rank]) => ({ name: String(name), value: v.byPreference[rank as number] ?? 0 }))}
                 />
               </SectionCard>
             </Col>
-            <Col xs={24} lg={16}>
-              <SectionCard title="Seats used by district">
-                <BarsChart
-                  data={report.data!.districts}
-                  x="district"
-                  series={[
-                    { key: 'assigned', label: 'Assigned' },
-                    { key: 'capacity', label: 'Capacity' },
-                  ]}
-                />
+            <Col xs={24} lg={12}>
+              <SectionCard title="2. Checks">
+                <Flex vertical gap={8}>
+                  <span>{v.overfilled === 0 ? '✔ No centre has more people than seats' : `✖ ${v.overfilled} centres are overfilled`}</span>
+                  <span>{v.doubleSeated + v.sharedSeats === 0 ? '✔ Nobody has two seats, no seat is shared' : '✖ Seats are doubled up'}</span>
+                  <span>{v.accessibilityUnmet === 0 ? '✔ Everyone who needs a ground-floor seat has one' : `✖ ${v.accessibilityUnmet} ground-floor needs not met`}</span>
+                  <Button style={{ alignSelf: 'start', marginTop: 8 }} onClick={() => navigate(`/staff/runs/${shown.id}`)}>
+                    See who got which seat
+                  </Button>
+                </Flex>
               </SectionCard>
             </Col>
           </Row>
-          <SectionCard
-            title="Result fingerprint"
-            extra={
-              <Popconfirm
-                title="Make this the official seating?"
-                description="It cannot be replaced, and admit cards start generating."
-                disabled={Boolean(official)}
-                onConfirm={() =>
-                  act(async () => {
-                    await staff(`/examops/admin/allocation/runs/${selected!.id}/commit`, {}, 'POST');
-                    await runs.reload();
-                  }, 'Seating is official')
-                }
-              >
-                <Button type="primary" icon={<CheckCircleOutlined />} disabled={Boolean(official)}>
-                  {official ? 'Official seating chosen' : 'Make official'}
-                </Button>
-              </Popconfirm>
-            }
-          >
-            <span className="mono">{v.fingerprint}</span>
-          </SectionCard>
+          {!official && (
+            <SectionCard title="3. Make it final">
+              <Flex gap={16} align="center" wrap>
+                <span>Candidates will see their seat and admit cards will be made. You cannot undo this.</span>
+                <Popconfirm
+                  title="Make this the final seating?"
+                  description="It cannot be changed afterwards."
+                  onConfirm={() =>
+                    act(async () => {
+                      await staff(`/examops/admin/allocation/runs/${shown.id}/commit`, {}, 'POST');
+                      await runs.reload();
+                    }, 'The seating is final')
+                  }
+                >
+                  <Button type="primary" icon={<CheckCircleOutlined />} loading={busy}>
+                    Make final
+                  </Button>
+                </Popconfirm>
+              </Flex>
+            </SectionCard>
+          )}
         </>
       )}
 
-      {totalCards > 0 && (
-        <SectionCard title="Admit card generation">
+      {official && totalCards > 0 && (
+        <SectionCard title="4. Admit cards">
           <Progress percent={Math.floor((cards.data.ready / totalCards) * 100)} />
           <p className="muted">
-            {cards.data.ready} ready, {cards.data.pending} waiting, {cards.data.revoked} replaced
+            {cards.data.ready} of {totalCards} admit cards are ready. Candidates can download theirs from their own page.
           </p>
         </SectionCard>
       )}
-
-      <SectionCard title={`Allocation runs for: ${labelText(groupLabel(cohort))}`}>
-        <DataTable
-          rowKey="id"
-          dataSource={mine}
-          pagination={{ pageSize: 5 }}
-          empty="No run yet"
-          onRow={(r: any) => ({ onClick: () => setRunId(r.id), style: { cursor: 'pointer' } })}
-          columns={[
-            { title: 'Run', dataIndex: 'id', render: (id: string) => <span className="mono">{id.slice(0, 8)}</span> },
-            { title: 'People', dataIndex: 'candidates', render: (n: number) => n.toLocaleString('en-IN') },
-            { title: 'Status', dataIndex: 'status', render: (s) => <StatusTag value={s} /> },
-            { title: 'Note', dataIndex: 'error' },
-            { title: 'Official', dataIndex: 'committed', render: (c) => (c ? <Tag color="success">official</Tag> : '—') },
-            { title: 'Requested', dataIndex: 'requestedAt', render: (t) => when(t) },
-            {
-              title: 'People',
-              dataIndex: 'id',
-              render: (id: string) => (
-                <Button size="small" onClick={(e) => { e.stopPropagation(); navigate(`/staff/runs/${id}`); }}>
-                  View
-                </Button>
-              ),
-            },
-          ]}
-        />
-      </SectionCard>
     </div>
   );
 }

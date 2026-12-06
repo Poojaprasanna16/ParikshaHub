@@ -12,7 +12,7 @@ const CATEGORIES = [
   ...Array(7).fill('PWD'),
 ];
 
-export async function demoData(ctx: Context, count = 40) {
+export async function demoData(ctx: Context, count = 10) {
   const made = { registered: 0, applied: 0, paid: 0, existing: 0, failed: 0 };
 
   for (let i = 0; i < count; i++) {

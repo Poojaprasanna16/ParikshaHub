@@ -75,20 +75,3 @@ export function staffRoutes(options: { db: Db; tokenSecret: string; adminPasswor
 
   return router;
 }
-
-/** One ready account per department, for the demo. A password already set is kept. */
-export async function seedDemoStaff(db: Db, password: string) {
-  const demo = [
-    { username: 'applications', name: 'Anjali Sharma', department: 'applications' },
-    { username: 'centres', name: 'Rajesh Iyer', department: 'allocation' },
-    { username: 'evaluation', name: 'Meera Nair', department: 'evaluation' },
-    { username: 'publication', name: 'Vikram Singh', department: 'publication' },
-  ] as const;
-  const passwordHash = await hashPassword(password);
-  for (const d of demo) {
-    await db
-      .insert(staffUsers)
-      .values({ ...d, passwordHash })
-      .onConflictDoUpdate({ target: staffUsers.username, set: { name: d.name } });
-  }
-}

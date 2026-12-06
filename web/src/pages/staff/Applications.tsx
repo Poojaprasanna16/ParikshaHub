@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Alert, DataTable, Descriptions, Drawer, Input, PageHeader, SectionCard, Spin, StatusTag } from '../../components/ui';
 import { useLoad } from '../../lib/hooks';
+import { when } from '../../lib/settings';
 import { staff } from './data';
 
 const PAGE = 10;
@@ -18,7 +19,7 @@ export function Applications() {
     <div className="stack">
       <PageHeader
         title="Applications"
-        subtitle="Click a row to see its payment record."
+        subtitle="Everyone who registered. Click a row to see the payment record."
         extra={
           <Input.Search
             allowClear
@@ -40,13 +41,11 @@ export function Applications() {
           pagination={{ current: page, pageSize: PAGE, total: data?.total ?? 0, onChange: setPage, showSizeChanger: false }}
           onRow={(row: any) => ({ onClick: () => setOpen(row.applicationNo), style: { cursor: 'pointer' } })}
           columns={[
-            { title: 'Number', dataIndex: 'applicationNo' },
+            { title: 'Application number', dataIndex: 'applicationNo' },
             { title: 'Name', dataIndex: 'name' },
             { title: 'Category', dataIndex: 'category', render: (v) => v ?? '—' },
             { title: 'Fee', dataIndex: 'feeStatus', render: (v) => <StatusTag value={v} /> },
-            { title: 'Ground floor', dataIndex: 'needsGroundFloor', render: (v) => (v ? 'Yes' : '—') },
-            { title: 'Scribe', dataIndex: 'needsScribe', render: (v) => (v ? 'Yes' : '—') },
-            { title: 'Applied', dataIndex: 'appliedAt', render: (v) => (v ? new Date(v).toLocaleString() : '—') },
+            { title: 'Applied on', dataIndex: 'appliedAt', render: (v) => (v ? when(v) : 'not applied yet') },
           ]}
         />
       </SectionCard>

@@ -218,10 +218,10 @@ export function Exams() {
       </SectionCard>
       )}
 
-      <SectionCard title="Spread of normalised marks">
+      <SectionCard title="How the marks are spread">
         <BarsChart data={histogram(state.data?.marks ?? [])} x="band" series={[{ key: 'value', label: 'Candidates' }]} />
       </SectionCard>
-      <SectionCard title="Marks, with what produced each one">
+      <SectionCard title="Marks">
         <DataTable
           rowKey="applicationNo"
           pagination={{ pageSize: 10, showSizeChanger: false }}
@@ -229,11 +229,8 @@ export function Exams() {
           empty="Marks appear after a key is published and nothing is waiting"
           columns={[
             { title: 'Candidate', dataIndex: 'applicationNo' },
-            { title: 'Raw', dataIndex: 'raw', sorter: (a: any, b: any) => a.raw - b.raw },
-            { title: 'Normalised', dataIndex: 'normalised', sorter: (a: any, b: any) => a.normalised - b.normalised },
-            { title: 'Key', dataIndex: 'keyVersion', render: (n) => `v${n}` },
-            { title: 'Normalisation', dataIndex: 'normalisationVersion', render: (n) => `v${n}` },
-            { title: 'Sheet image', dataIndex: 'imageSha256', render: (h: string) => <span className="mono">{h.slice(0, 12)}</span> },
+            { title: 'Marks before adjusting', dataIndex: 'raw', sorter: (a: any, b: any) => a.raw - b.raw },
+            { title: 'Final marks', dataIndex: 'normalised', sorter: (a: any, b: any) => a.normalised - b.normalised },
           ]}
         />
       </SectionCard>

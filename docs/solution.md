@@ -95,12 +95,12 @@ second account. The format is checked (12 digits, not starting 0 or 1), nothing
 more. The site asks for a made-up number, because it must hold no real personal data.
 Candidates must be 18 or older, which is an assumption.
 
-**16. Staff are divided by department.** One table in `packages/shared/src/auth.ts`
-says who may do what; every staff route checks it, and the pages only follow it.
-Evaluation cannot publish results and Publication cannot change keys. Accounts are
-created by the administrator; there is no staff self-registration. The brief does not
-list roles, so these are our choice. Recruiting departments are a different thing and
-are not built.
+**16. One administrator in the pages; departments only in the API.** The pages are
+built for one administrator with full access, to keep the demo clear. The server
+still checks a permission table (packages/shared/src/auth.ts) on every staff route,
+and the administrator can create department accounts through the API
+(POST /admin/staff). Evaluation cannot publish results and Publication cannot change
+keys. The brief does not list roles, so this is our choice.
 
 **17. One closing date.** The administrator sets it; after it nobody can register,
 apply or start a payment. Signing in, admit cards and a payment already started
