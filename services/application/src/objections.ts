@@ -97,9 +97,10 @@ export async function summarise(db: Deps['db'], examId: string) {
       from objections where exam_id = ${examId} group by question order by question`);
   const money = (
     await db.execute(sql`
-      select coalesce(sum(o.amount_paise) filter (where o.status = 'success'), 0)::int as collected,
-             coalesce((select sum(r.amount_paise) from refunds r join payment_orders po on po.id = r.order_id where po.purpose = 'objection'), 0)::int as refunds
-        from payment_orders o where o.purpose = 'objection'`)
+      select coalesce((select sum(o.amount_paise) from payment_orders o join objections ob on ob.id::text = o.ref
+                        where o.purpose = 'objection' and o.status = 'success' and ob.exam_id = ${examId}), 0)::int as collected,
+             coalesce((select sum(r.amount_paise) from refunds r join payment_orders o on o.id = r.order_id join objections ob on ob.id::text = o.ref
+                        where o.purpose = 'objection' and ob.exam_id = ${examId}), 0)::int as refunds`)
   ).rows[0]!;
   return { questions: rows.rows, ...money };
 }
