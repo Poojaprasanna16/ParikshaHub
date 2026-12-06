@@ -27,7 +27,6 @@ export function Landing() {
     <div className="landing">
       <Hero
         title="Saptagiri State Recruitment Examination"
-        text="From registration to marks, in one place. This is a demonstration for a fictional board: do not enter real personal data."
         points={[
           [<UserAddOutlined />, 'Register once with your details'],
           [<FormOutlined />, 'Apply for the exam with three district choices'],
