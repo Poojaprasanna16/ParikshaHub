@@ -9,15 +9,20 @@ import {
   log,
   NormalisationRequested,
   readSheet,
+  ResultPublishRequested,
+  ResultRevisionReady,
+  ResultRows,
+  type ResultRow,
   ScoreChunk,
   SheetReceived,
   type Clock,
   type Db,
+  type Envelope,
   type Storage,
   type Tx,
 } from '@ph/shared';
 import { score, type ShiftKeys } from './scoring';
-import { answerKeys, attendance, batchFiles, exams, images, normalisations, scores, sheets } from './schema';
+import { answerKeys, attendance, batchFiles, exams, images, normalisations, resultRevisions, scores, sheets } from './schema';
 
 export const CHUNK_SIZE = 500;
 
@@ -280,7 +285,7 @@ export async function dismissImage(deps: Deps, examId: string, hash: string, not
 }
 
 /** Fixes which marks become visible, and when. */
-export async function schedulePublication({ db }: Deps, examId: string, at: Date) {
+export async function schedulePublication({ db, clock }: Deps, examId: string, at: Date) {
   await db.transaction(async (tx) => {
     const [exam] = await tx.select().from(exams).where(eq(exams.id, examId)).for('update');
     const key = await latestKey(tx, examId);
@@ -291,5 +296,82 @@ export async function schedulePublication({ db }: Deps, examId: string, at: Date
     }
     if (exam.publishAt) throw new HttpError(409, 'publication is already scheduled');
     await tx.update(exams).set({ publishAt: at, publishedNormalisation: latest.version }).where(eq(exams.id, examId));
+    await tx.insert(resultRevisions).values({
+      examId,
+      revision: 1,
+      normalisationVersion: latest.version,
+      keyVersion: key.version,
+      publishAt: at,
+      reason: 'First publication',
+    });
+    // The merit list is sent ahead of the minute, so the minute itself does no work.
+    await enqueue(tx, createEvent(ResultPublishRequested, { examId, revision: 1 }, await clock.now()));
+  });
+}
+
+/**
+ * A published result is never edited. When marks have to change (a corrected normalisation),
+ * the new marks become the next numbered revision, with the reason, visible at once.
+ */
+export async function publishRevision({ db, clock }: Deps, examId: string, reason: string) {
+  await db.transaction(async (tx) => {
+    const [exam] = await tx.select().from(exams).where(eq(exams.id, examId)).for('update');
+    if (!exam?.publishAt) throw new HttpError(409, 'nothing is published yet: schedule the first publication');
+    const key = await latestKey(tx, examId);
+    const [latest] = await tx.select().from(normalisations).where(eq(normalisations.examId, examId)).orderBy(desc(normalisations.version)).limit(1);
+    const [last] = await tx.select().from(resultRevisions).where(eq(resultRevisions.examId, examId)).orderBy(desc(resultRevisions.revision)).limit(1);
+    if (!key || !latest || !clear(await blockers(tx, examId)) || latest.keyVersion !== key.version) {
+      throw new HttpError(409, 'every sheet must be scored and normalised under the final key');
+    }
+    if (latest.version <= last!.normalisationVersion) throw new HttpError(409, 'the marks have not changed since the last revision');
+    const now = await clock.now();
+    const revision = last!.revision + 1;
+    await tx.update(exams).set({ publishedNormalisation: latest.version }).where(eq(exams.id, examId));
+    await tx.insert(resultRevisions).values({ examId, revision, normalisationVersion: latest.version, keyVersion: key.version, publishAt: now, reason });
+    await enqueue(tx, createEvent(ResultPublishRequested, { examId, revision }, now));
+  });
+}
+
+export const ROWS_PER_EVENT = 1000;
+
+/**
+ * Ranks one revision and sends it, 1,000 candidates at a time. Ranking: higher normalised
+ * mark, then fewer wrong answers, then the earlier date of birth. Candidates equal on all
+ * three share a rank. Sending again is safe: the receivers ignore rows they already have.
+ */
+export async function sendRevision({ db, clock }: Deps, examId: string, revision: number) {
+  const [rev] = await db.select().from(resultRevisions).where(and(eq(resultRevisions.examId, examId), eq(resultRevisions.revision, revision)));
+  if (!rev) return;
+  const rows = (
+    await db.execute(sql`
+      select sc.application_no as "applicationNo",
+             rank() over (order by ns.normalised desc, sc.wrong asc, coalesce(a.date_of_birth, '9999-12-31') asc)::int as rank,
+             ns.normalised::float as normalised, sc.raw::float as raw, sc.correct, sc.wrong, sh.shift,
+             sc.image_sha256 as "imageSha256"
+        from normalised_scores ns
+        join scores sc on sc.exam_id = ns.exam_id and sc.application_no = ns.application_no and sc.key_version = ${rev.keyVersion}
+        join sheets sh on sh.exam_id = ns.exam_id and sh.application_no = ns.application_no
+        left join applicant_numbers a on a.application_no = ns.application_no
+       where ns.exam_id = ${examId} and ns.version = ${rev.normalisationVersion}
+       order by 2, sc.application_no`)
+  ).rows as unknown as ResultRow[];
+
+  const now = await clock.now();
+  const events: Envelope[] = [];
+  for (let i = 0; i < rows.length; i += ROWS_PER_EVENT) {
+    events.push(createEvent(ResultRows, { examId, revision, chunk: i / ROWS_PER_EVENT, rows: rows.slice(i, i + ROWS_PER_EVENT) }, now));
+  }
+  const hash = createHash('sha256').update(rows.map((r) => `${r.applicationNo}:${r.rank}:${r.normalised}`).join(';')).digest('hex');
+  await db.transaction(async (tx) => {
+    for (let i = 0; i < events.length; i += 50) await enqueue(tx, ...events.slice(i, i + 50));
+    await tx.update(resultRevisions).set({ rowCount: rows.length, hash }).where(and(eq(resultRevisions.examId, examId), eq(resultRevisions.revision, revision)));
+    await enqueue(
+      tx,
+      createEvent(
+        ResultRevisionReady,
+        { examId, revision, count: rows.length, publishAt: rev.publishAt.toISOString(), reason: rev.reason, keyVersion: rev.keyVersion, normalisationVersion: rev.normalisationVersion, hash },
+        now,
+      ),
+    );
   });
 }

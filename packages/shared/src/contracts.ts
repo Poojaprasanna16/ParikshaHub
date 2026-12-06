@@ -16,6 +16,8 @@ export const ApplicationConfirmed = defineEvent({
     districtPreferences: z.array(z.number().int()).length(3),
     needsGroundFloor: z.boolean(),
     needsScribe: z.boolean(),
+    /** Added later and optional, so consumers on the old shape keep working (see docs/events.md). */
+    phone: z.string().optional(),
   }),
 });
 
@@ -65,6 +67,48 @@ export const NormalisationRequested = defineEvent({
   schema: z.object({ examId: z.string(), keyVersion: z.number().int() }),
 });
 
+/** Evaluation asks its worker to send one result revision to the results and notification services. */
+export const ResultPublishRequested = defineEvent({
+  type: 'result.publish-requested',
+  version: 1,
+  schema: z.object({ examId: z.string(), revision: z.number().int() }),
+});
+
+const resultRow = z.object({
+  applicationNo: z.string(),
+  rank: z.number().int(),
+  normalised: z.number(),
+  raw: z.number(),
+  correct: z.number().int(),
+  wrong: z.number().int(),
+  shift: z.number().int(),
+  imageSha256: z.string(),
+});
+export type ResultRow = z.infer<typeof resultRow>;
+
+/** A slice of one revision's merit list. Slices may arrive in any order and more than once. */
+export const ResultRows = defineEvent({
+  type: 'result.rows',
+  version: 1,
+  schema: z.object({ examId: z.string(), revision: z.number().int(), chunk: z.number().int(), rows: z.array(resultRow) }),
+});
+
+/** Every slice of a revision has been sent. The revision is complete once this many rows have arrived. */
+export const ResultRevisionReady = defineEvent({
+  type: 'result.revision-ready',
+  version: 1,
+  schema: z.object({
+    examId: z.string(),
+    revision: z.number().int(),
+    count: z.number().int(),
+    publishAt: z.iso.datetime(),
+    reason: z.string(),
+    keyVersion: z.number().int(),
+    normalisationVersion: z.number().int(),
+    hash: z.string(),
+  }),
+});
+
 const RETRIES = [1_000, 5_000, 30_000, 120_000];
 
 export const queues = {
@@ -94,6 +138,11 @@ export const queues = {
   sheetImages: { name: 'evaluation.sheet-images', bindings: [SheetReceived.type], retryDelaysMs: RETRIES },
   scoreChunks: { name: 'evaluation.score-chunks', bindings: [ScoreChunk.type], retryDelaysMs: RETRIES },
   normalisation: { name: 'evaluation.normalisation', bindings: [NormalisationRequested.type], retryDelaysMs: RETRIES },
+  resultPublish: { name: 'evaluation.result-publish', bindings: [ResultPublishRequested.type], retryDelaysMs: RETRIES },
+  resultsApplicants: { name: 'results.application-confirmed', bindings: [ApplicationConfirmed.type], retryDelaysMs: RETRIES },
+  resultsRows: { name: 'results.rows', bindings: [ResultRows.type, ResultRevisionReady.type], retryDelaysMs: RETRIES },
+  notificationContacts: { name: 'notification.application-confirmed', bindings: [ApplicationConfirmed.type], retryDelaysMs: RETRIES },
+  notificationRows: { name: 'notification.rows', bindings: [ResultRows.type, ResultRevisionReady.type], retryDelaysMs: RETRIES },
 } satisfies Record<string, QueueDef>;
 
 /** Every process declares all of these when it connects. */

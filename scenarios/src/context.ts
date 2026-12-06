@@ -21,6 +21,9 @@ export function createContext(seed: number) {
   const exams: string[] = [];
   const evaluation = requireEnv('EVALUATION_URL');
   const hubSim = requireEnv('HUB_SIM_URL');
+  const results = requireEnv('RESULTS_URL');
+  const notification = requireEnv('NOTIFICATION_URL');
+  const vendors = requireEnv('VENDORS_URL');
 
   // mulberry32
   let state = seed >>> 0;
@@ -51,6 +54,9 @@ export function createContext(seed: number) {
     cardCohorts,
     exams,
     evaluation,
+    results,
+    notification,
+    vendors,
     hubSim,
     runId,
     adminToken,

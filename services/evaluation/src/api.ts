@@ -2,7 +2,7 @@ import express from 'express';
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { handleErrors, HttpError, OPTIONS, permit, QUESTIONS, requireRole, traceRequests } from '@ph/shared';
-import { blockers, dismissImage, publishKey, receiveImage, recordAttendance, registerBatch, reviewSheet, schedulePublication, type Deps } from './pipeline';
+import { blockers, dismissImage, publishKey, publishRevision, receiveImage, recordAttendance, registerBatch, reviewSheet, schedulePublication, type Deps } from './pipeline';
 import { explainChange, type ShiftKeys } from './scoring';
 import { answerKeys, applicantNumbers, exams, images, sheets } from './schema';
 
@@ -192,6 +192,13 @@ export function createApi(options: ApiOptions) {
     const { at } = z.object({ at: z.iso.datetime() }).parse(req.body);
     await schedulePublication(options, id.parse(req.params.examId), new Date(at));
     res.json({ publishAt: at });
+  });
+
+  /** A corrected publication: new marks, a numbered revision and a reason everyone can see. */
+  app.post('/admin/exams/:examId/revisions', permit(tokenSecret, 'results.publish'), async (req, res) => {
+    const { reason } = z.object({ reason: z.string().min(10).max(500) }).parse(req.body);
+    await publishRevision(options, id.parse(req.params.examId), reason);
+    res.status(201).json({ published: true });
   });
 
   app.post('/admin/faults/scoring-crash', permit(tokenSecret, 'system.test'), async (req, res) => {

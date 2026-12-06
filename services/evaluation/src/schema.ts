@@ -117,4 +117,23 @@ export const normalisedScores = pgTable(
 export const applicantNumbers = pgTable('applicant_numbers', {
   applicantId: uuid('applicant_id').primaryKey(),
   applicationNo: text('application_no').notNull(),
+  /** For the merit tie-break: the earlier date of birth ranks first. */
+  dateOfBirth: text('date_of_birth'),
 });
+
+/** Every publication of the result is a numbered revision with a reason. Never edited. */
+export const resultRevisions = pgTable(
+  'result_revisions',
+  {
+    examId: text('exam_id').notNull(),
+    revision: integer('revision').notNull(),
+    normalisationVersion: integer('normalisation_version').notNull(),
+    keyVersion: integer('key_version').notNull(),
+    publishAt: timestamp('publish_at', { withTimezone: true }).notNull(),
+    reason: text('reason').notNull(),
+    /** Filled in when the merit list has been sent: how many rows, and a fingerprint of them. */
+    rowCount: integer('row_count'),
+    hash: text('hash'),
+  },
+  (t) => [primaryKey({ columns: [t.examId, t.revision] })],
+);

@@ -44,6 +44,21 @@ x-evaluation-env: &evaluation-env
   ALLOW_TIME_TRAVEL: "true"
   ALLOW_FAULTS: "true"
 
+x-results-env: &results-env
+  DATABASE_URL: postgres://results:results@postgres:5432/results
+  RABBITMQ_URL: amqp://pariksha:pariksha@rabbitmq:5672
+  REDIS_URL: redis://redis:6379
+  TOKEN_SECRET: ${TOKEN_SECRET:-local-token-secret}
+  ALLOW_TIME_TRAVEL: "true"
+
+x-notification-env: &notification-env
+  DATABASE_URL: postgres://notification:notification@postgres:5432/notification
+  RABBITMQ_URL: amqp://pariksha:pariksha@rabbitmq:5672
+  REDIS_URL: redis://redis:6379
+  TOKEN_SECRET: ${TOKEN_SECRET:-local-token-secret}
+  VENDORS_URL: http://vendors-sim:4000
+  ALLOW_TIME_TRAVEL: "true"
+
 x-application-env: &application-env
   DATABASE_URL: postgres://application:application@postgres:5432/application
   RABBITMQ_URL: amqp://pariksha:pariksha@rabbitmq:5672
@@ -199,6 +214,58 @@ services:
       SERVICE_NAME: evaluation-worker
     depends_on: *examops-ready
 
+  # Result lookups. Own database and cache: keeps answering while scoring is stopped.
+  results:
+    <<: *app
+    working_dir: /app/services/results
+    command: ["node", "--import", "tsx", "src/main.ts"]
+    environment:
+      <<: *results-env
+      SERVICE_NAME: results
+    ports: ["8084:3000"]
+    depends_on: *infra-ready
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 3s
+      retries: 30
+
+  # Result notices by SMS, WhatsApp or the app. Receives the merit list through events.
+  notification:
+    <<: *app
+    working_dir: /app/services/notification
+    command: ["node", "--import", "tsx", "src/main.ts"]
+    environment:
+      <<: *notification-env
+      SERVICE_NAME: notification
+    ports: ["8085:3000"]
+    depends_on: *infra-ready
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 3s
+      retries: 30
+
+  # Sends the notices. Scale: --scale notification-worker=3
+  notification-worker:
+    <<: *app
+    deploy: { replicas: 2 }
+    working_dir: /app/services/notification
+    command: ["node", "--import", "tsx", "src/worker.ts"]
+    environment:
+      <<: *notification-env
+      SERVICE_NAME: notification-worker
+    depends_on:
+      <<: *infra-ready
+      vendors-sim: { condition: service_started }
+
+  # Pretend SMS and WhatsApp vendors with failure switches.
+  vendors-sim:
+    <<: *app
+    working_dir: /app/simulators/vendors
+    command: ["node", "--import", "tsx", "src/main.ts"]
+    environment:
+      SERVICE_NAME: vendors-sim
+    ports: ["4003:4000"]
+
   hub-sim:
     <<: *app
     working_dir: /app/simulators/hub
@@ -231,6 +298,7 @@ services:
       application: { condition: service_healthy }
       examops: { condition: service_healthy }
       evaluation: { condition: service_healthy }
+      results: { condition: service_healthy }
 
   scenario:
     <<: *app
@@ -246,6 +314,9 @@ services:
       EXAMOPS_URL: http://examops:3000
       EVALUATION_URL: http://evaluation:3000
       HUB_SIM_URL: http://hub-sim:4000
+      RESULTS_URL: http://results:3000
+      NOTIFICATION_URL: http://notification:3000
+      VENDORS_URL: http://vendors-sim:4000
       TOKEN_SECRET: ${TOKEN_SECRET:-local-token-secret}
     depends_on:
       application: { condition: service_healthy }
@@ -253,6 +324,10 @@ services:
       allocation-worker: { condition: service_started }
       admit-card-worker: { condition: service_started }
       evaluation-worker: { condition: service_started }
+      results: { condition: service_healthy }
+      notification: { condition: service_healthy }
+      notification-worker: { condition: service_started }
+      vendors-sim: { condition: service_started }
       hub-sim: { condition: service_started }
       gateway-sim: { condition: service_started }
 
@@ -268,6 +343,8 @@ services:
       RABBITMQ_URL: amqp://pariksha:pariksha@rabbitmq:5672
       REDIS_URL: redis://redis:6379
       EVALUATION_TEST_DATABASE_URL: postgres://evaluation_test:evaluation_test@postgres:5432/evaluation_test
+      RESULTS_TEST_DATABASE_URL: postgres://results_test:results_test@postgres:5432/results_test
+      NOTIFICATION_TEST_DATABASE_URL: postgres://notification_test:notification_test@postgres:5432/notification_test
       S3_ENDPOINT: http://objects:7070
       S3_ACCESS_KEY: pariksha
       S3_SECRET_KEY: pariksha-local-secret
