@@ -1,7 +1,7 @@
-import { DownloadOutlined, UploadOutlined } from '@ant-design/icons';
+import { DownloadOutlined } from '@ant-design/icons';
 import { useEffect, useState } from 'react';
-import { Alert, Button, Col, Descriptions, PageHeader, Row, SectionCard, Spin, Tag, Upload } from '../../components/ui';
-import { download, imageUrl, request } from '../../lib/api';
+import { Alert, Button, Col, Descriptions, PageHeader, Row, SectionCard, Spin, Tag } from '../../components/ui';
+import { download, imageUrl } from '../../lib/api';
 import { useAction, useLoad } from '../../lib/hooks';
 import { getCard } from './data';
 
@@ -39,9 +39,9 @@ function SavedPhoto({ has, stamp }: { has: boolean; stamp: number }) {
 }
 
 export function AdmitCard() {
-  const { data: card, error, reload } = useLoad(getCard, [], 3000);
+  const { data: card, error } = useLoad(getCard, [], 3000);
   const { busy, act } = useAction();
-  const [stamp, setStamp] = useState(0);
+  const stamp = 0;
   if (!card) return error ? <Alert type="error" title={error} /> : <Spin />;
   const [type, text] = WHERE[card.state];
 
@@ -89,24 +89,7 @@ export function AdmitCard() {
         <Col xs={24} lg={10}>
           <SectionCard title="Photo">
             <SavedPhoto has={Boolean(card.hasPhoto)} stamp={stamp} />
-            <p className="muted">JPEG or PNG, up to 1 MB. If your card already exists, a new version replaces it and the old one stops being valid.</p>
-            <Upload.Dragger
-              accept="image/jpeg,image/png"
-              showUploadList={false}
-              beforeUpload={(file) => {
-                act(async () => {
-                  await request('/examops/me/photo', { as: 'applicant', method: 'PUT', file });
-                  await reload();
-                  setStamp((n) => n + 1);
-                }, 'Photo saved');
-                return false;
-              }}
-            >
-              <p>
-                <UploadOutlined style={{ fontSize: 28 }} />
-              </p>
-              <p>Click or drop your photo here</p>
-            </Upload.Dragger>
+            <p className="muted">This is the photo you gave in your application. It is printed on your admit card.</p>
           </SectionCard>
         </Col>
       </Row>
