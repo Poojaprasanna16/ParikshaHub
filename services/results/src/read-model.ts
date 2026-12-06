@@ -94,11 +94,12 @@ interface Entry {
   imageSha256: string;
 }
 
-export async function lookup(deps: Deps, examId: string, applicationNo: string): Promise<Lookup> {
+/** `fresh` skips the cache, for load tests that want to measure the database path. */
+export async function lookup(deps: Deps, examId: string, applicationNo: string, options: { fresh?: boolean } = {}): Promise<Lookup> {
   const latest = await latestReleased(deps, examId);
   if (latest === null) return { published: false };
   const key = `result:${examId}:${applicationNo}:${latest}`;
-  const cached = await deps.redis.get(key).catch(() => null);
+  const cached = options.fresh ? null : await deps.redis.get(key).catch(() => null);
   if (cached) return JSON.parse(cached) as Lookup;
 
   const rows = (
@@ -115,6 +116,6 @@ export async function lookup(deps: Deps, examId: string, applicationNo: string):
   const answer: Lookup = history.length
     ? { published: true, found: true, applicationNo, current: history[history.length - 1], history }
     : { published: true, found: false, applicationNo };
-  await deps.redis.set(key, JSON.stringify(answer), 'EX', 300).catch(() => undefined);
+  if (!options.fresh) await deps.redis.set(key, JSON.stringify(answer), 'EX', 300).catch(() => undefined);
   return answer;
 }

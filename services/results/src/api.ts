@@ -7,6 +7,7 @@ import { applicants, revisions } from './schema';
 
 export interface ApiOptions extends Deps {
   tokenSecret: string;
+  allowFaults?: boolean;
 }
 
 const id = z.string().regex(/^[\w-]{1,60}$/);
@@ -26,8 +27,8 @@ export function createApi(options: ApiOptions) {
   app.get('/me/results/:examId', async (req, res) => {
     const applicantId = requireRole(tokenSecret, req, 'applicant').subject;
     const [who] = await db.select().from(applicants).where(eq(applicants.applicantId, applicantId));
-    if (!who) return void res.json(await lookup(options, id.parse(req.params.examId), '-'));
-    res.json(await lookup(options, id.parse(req.params.examId), who.applicationNo));
+    const fresh = options.allowFaults === true && req.query.fresh === '1';
+    res.json(await lookup(options, id.parse(req.params.examId), who?.applicationNo ?? '-', { fresh }));
   });
 
   const viewMarks = permit(tokenSecret, 'marks.view');

@@ -5,7 +5,7 @@ import { applicants } from './schema';
 import { setup } from './setup';
 
 const deps = await setup();
-createApi({ ...deps, tokenSecret: requireEnv('TOKEN_SECRET') }).listen(3000, () => log.info('results service listening on 3000'));
+createApi({ ...deps, tokenSecret: requireEnv('TOKEN_SECRET'), allowFaults: process.env.ALLOW_FAULTS === 'true' }).listen(3000, () => log.info('results service listening on 3000'));
 
 connectBus({ url: requireEnv('RABBITMQ_URL'), topology })
   .then(async (bus) => {
