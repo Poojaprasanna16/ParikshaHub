@@ -2,8 +2,9 @@ import express from 'express';
 import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { checkPassword, handleErrors, hashPassword, HttpError, issueToken, outbox, permit, requirePermission, requireRole, sign, traceRequests, verifySignature, withTrace } from '@ph/shared';
+import { decideQuestion, fileObjection, summarise } from './objections';
 import { announceConfirmed, applicationNo, applyResult, payExamFee, type Deps } from './payments';
-import { applicants, paymentOrders, refunds } from './schema';
+import { applicants, objections, paymentOrders, refunds } from './schema';
 import { assertOpen, setClosesAt, window } from './settings';
 import { staffRoutes } from './staff';
 
@@ -148,6 +149,31 @@ export function createApi(options: ApiOptions) {
     const { subject } = requireRole(tokenSecret, req, 'applicant');
     const outcome = await payExamFee(options, subject);
     res.status(outcome === 'pending' ? 202 : 200).json({ outcome });
+  });
+
+  // Objections to the answer key (₹100 each, refunded once if upheld).
+  const objectionBody = z.object({
+    examId: z.string().regex(/^[\w-]{1,60}$/).default('live'),
+    question: z.number().int().min(1).max(150),
+    claimedAnswer: z.enum(['A', 'B', 'C', 'D']),
+    note: z.string().max(500).default(''),
+  });
+  app.post('/applications/me/objections', async (req, res) => {
+    const { subject } = requireRole(tokenSecret, req, 'applicant');
+    const done = await fileObjection(options, subject, objectionBody.parse(req.body));
+    res.status(done.status === 'awaiting_payment' ? 202 : 201).json(done);
+  });
+  app.get('/applications/me/objections', async (req, res) => {
+    const { subject } = requireRole(tokenSecret, req, 'applicant');
+    res.json(await db.select().from(objections).where(eq(objections.applicantId, subject)).orderBy(objections.question));
+  });
+  const experts = permit(tokenSecret, 'sheets.manage');
+  app.get('/admin/objections', experts, async (req, res) => {
+    res.json(await summarise(db, z.string().default('live').parse(req.query.examId)));
+  });
+  app.post('/admin/objections/decide', experts, async (req, res) => {
+    const body = z.object({ examId: z.string().default('live'), question: z.number().int().min(1).max(150), upheld: z.boolean(), reason: z.string().min(5).max(500) }).parse(req.body);
+    res.json(await decideQuestion(db, body.examId, body.question, body.upheld, body.reason));
   });
 
   app.post('/payments/callback', async (req, res) => {

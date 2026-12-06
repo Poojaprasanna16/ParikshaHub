@@ -346,3 +346,50 @@ describe('closing date', () => {
     expect((await choose(noOrder.token)).status).toBe(201);
   });
 });
+
+describe('scenario 9: objections', () => {
+  const objection = (token: string, question: number, examId = `x${run}`) =>
+    send('POST', `${api}/applications/me/objections`, { examId, question, claimedAnswer: 'B' }, token);
+  const decide = (question: number, upheld: boolean) =>
+    send('POST', `${api}/admin/objections/decide`, { examId: `x${run}`, question, upheld, reason: 'Decided by the experts' }, adminToken);
+
+  it('charges each objection once however it is repeated, refunds an upheld one exactly once', async () => {
+    const a = await apply('SC'); // fee waived: confirmed straight away
+    // The same objection sent three times at once is one objection, one payment.
+    const sent = await Promise.all([objection(a.token, 5), objection(a.token, 5), objection(a.token, 5)]);
+    expect(sent.every((r) => r.status === 201 && r.body.status === 'filed')).toBe(true);
+    expect(new Set(sent.map((r) => r.body.id)).size).toBe(1);
+    expect((await objection(a.token, 6)).status).toBe(201);
+    expect((await captures(`${a.applicationNo}-OBJ-5`)).captures).toHaveLength(1);
+
+    // Upheld twice (and concurrently): one refund. The other question is rejected: none.
+    await Promise.all([decide(5, true), decide(5, true)]);
+    await decide(6, false);
+    await processRefunds(deps);
+    await processRefunds(deps);
+    const upheld = await captures(`${a.applicationNo}-OBJ-5`);
+    expect(upheld.captures).toHaveLength(1);
+    expect(upheld.refunded).toHaveLength(1);
+    expect((await captures(`${a.applicationNo}-OBJ-6`)).refunded).toHaveLength(0);
+
+    const mine = (await send('GET', `${api}/applications/me/objections`, undefined, a.token)).body as any[];
+    expect(mine.map((o) => [o.question, o.status])).toEqual([[5, 'upheld'], [6, 'rejected']]);
+  });
+
+  it('an objection whose payment times out is not filed, and not charged twice when retried', async () => {
+    const a = await apply('SC');
+    await faults(`${a.applicationNo}-OBJ-9`, { payMode: 'timeout' });
+    const first = await objection(a.token, 9);
+    expect(first).toMatchObject({ status: 202, body: { status: 'awaiting_payment' } });
+    expect((await decide(9, true)).body.decided).toBe(0); // unpaid objections cannot be upheld
+    await faults(`${a.applicationNo}-OBJ-9`, { payMode: 'ok' });
+    expect((await objection(a.token, 9)).body.status).toBe('filed');
+    expect((await captures(`${a.applicationNo}-OBJ-9`)).captures).toHaveLength(1);
+  });
+
+  it('only a candidate with a confirmed application can object', async () => {
+    const unpaid = await apply('GEN');
+    expect((await objection(unpaid.token, 1)).status).toBe(409);
+    expect((await send('POST', `${api}/applications/me/objections`, { question: 1, claimedAnswer: 'A' })).status).toBe(401);
+  });
+});
