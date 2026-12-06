@@ -91,7 +91,8 @@ export async function executeRun(db: Db, runId: string) {
     }));
 
     try {
-      const seated = allocate(input, await tx.select().from(centres));
+      // A cancelled centre gets nobody, in this run or any later one.
+      const seated = allocate(input, await tx.select().from(centres).where(eq(centres.cancelled, false)));
       await insertAssignments(tx, runId, seated);
       await tx.execute(sql`analyze assignments`);
       await tx.update(allocationRuns).set({ status: 'done' }).where(eq(allocationRuns.id, runId));

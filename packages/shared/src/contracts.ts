@@ -67,6 +67,24 @@ export const NormalisationRequested = defineEvent({
   schema: z.object({ examId: z.string(), keyVersion: z.number().int() }),
 });
 
+/** A candidate's seat moved (for example because a centre cancelled). Their old admit card is no longer valid. */
+export const SeatChanged = defineEvent({
+  type: 'seat.changed',
+  version: 1,
+  schema: z.object({
+    applicantId: z.uuid(),
+    applicationNo: z.string(),
+    /** Counts this candidate's seat changes, so each change is told once. */
+    change: z.number().int(),
+    centreId: z.number().int(),
+    centreName: z.string(),
+    shift: z.number().int(),
+    shiftTime: z.string(),
+    seatNo: z.number().int(),
+    reason: z.string(),
+  }),
+});
+
 /** Evaluation asks its worker to send one result revision to the results and notification services. */
 export const ResultPublishRequested = defineEvent({
   type: 'result.publish-requested',
@@ -142,6 +160,7 @@ export const queues = {
   resultsApplicants: { name: 'results.application-confirmed', bindings: [ApplicationConfirmed.type], retryDelaysMs: RETRIES },
   resultsRows: { name: 'results.rows', bindings: [ResultRows.type, ResultRevisionReady.type], retryDelaysMs: RETRIES },
   notificationContacts: { name: 'notification.application-confirmed', bindings: [ApplicationConfirmed.type], retryDelaysMs: RETRIES },
+  notificationSeats: { name: 'notification.seat-changes', bindings: [SeatChanged.type], retryDelaysMs: RETRIES },
   notificationRows: { name: 'notification.rows', bindings: [ResultRows.type, ResultRevisionReady.type], retryDelaysMs: RETRIES },
 } satisfies Record<string, QueueDef>;
 

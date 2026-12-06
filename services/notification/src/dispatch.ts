@@ -10,6 +10,7 @@
 import { and, eq, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { handleOnce, log, type Clock, type Db, type Envelope, type ResultRow } from '@ph/shared';
+import type { SeatChange } from './seat';
 import { deliveries, notifications, revisions } from './schema';
 
 export interface Vendor {
@@ -68,6 +69,22 @@ export async function applyRows(db: Db, event: Envelope, examId: string, revisio
   });
 }
 
+/** A seat moved: tell the candidate once, as soon as it happens. One notice per (candidate, change). */
+export async function applySeatChange(db: Db, event: Envelope, s: SeatChange) {
+  await handleOnce(db, 'notification.seat', event, async (tx) => {
+    await tx
+      .insert(notifications)
+      .values({
+        examId: 'seat',
+        revision: s.change,
+        applicationNo: s.applicationNo,
+        kind: 'seat',
+        message: `Saptagiri State Recruitment Board: your exam centre has changed. New centre: ${s.centreName} (centre ${s.centreId}), ${s.shiftTime}, seat ${s.seatNo}. Your earlier admit card is no longer valid; download the new one from the website.`,
+      })
+      .onConflictDoNothing();
+  });
+}
+
 export async function applyReady(db: Db, event: Envelope, r: { examId: string; revision: number; count: number; publishAt: string }) {
   await handleOnce(db, 'notification.ready', event, async (tx) => {
     const values = { expected: r.count, publishAt: new Date(r.publishAt) };
@@ -100,19 +117,20 @@ export async function dispatchOnce(deps: Deps, batch = 50): Promise<number> {
   const claimed = await db.transaction(async (tx) => {
     const rows = (
       await tx.execute(sql`
-        select n.id, n.revision, c.phone
+        select n.id, n.revision, n.message, c.phone
           from notifications n
-          join revisions r on r.exam_id = n.exam_id and r.revision = n.revision
-               and r.expected is not null and r.received >= r.expected and r.publish_at <= ${now}
+          left join revisions r on r.exam_id = n.exam_id and r.revision = n.revision
           left join contacts c on c.application_no = n.application_no
          where n.reached_at is null
+           -- A result notice waits for its minute; a seat change is told at once.
+           and (n.kind <> 'result' or (r.expected is not null and r.received >= r.expected and r.publish_at <= ${now}))
            and not exists (select 1 from deliveries d where d.notification_id = n.id)
          order by n.revision, n.id
          limit ${batch}
            for update of n skip locked`)
-    ).rows as unknown as { id: string; revision: number; phone: string | null }[];
+    ).rows as unknown as { id: string; revision: number; message: string | null; phone: string | null }[];
 
-    const todo: { id: string; revision: number; phone: string; channel: 'sms' | 'whatsapp' }[] = [];
+    const todo: { id: string; revision: number; message: string | null; phone: string; channel: 'sms' | 'whatsapp' }[] = [];
     for (const r of rows) {
       if (!r.phone) {
         await settleInApp(tx, r.id, 'no phone number on file');
@@ -126,7 +144,7 @@ export async function dispatchOnce(deps: Deps, batch = 50): Promise<number> {
     return todo;
   });
 
-  for (const m of claimed) await handOver(deps, m.id, m.channel, m.phone, m.revision);
+  for (const m of claimed) await handOver(deps, m.id, m.channel, m.phone, m.message ?? text(m.revision));
   return claimed.length;
 }
 
@@ -139,9 +157,9 @@ async function settleInApp(tx: Pick<Db, 'insert' | 'update'>, notificationId: st
   log.info({ notificationId, why }, 'reached in the app');
 }
 
-async function handOver(deps: Deps, notificationId: string, channel: 'sms' | 'whatsapp', phone: string, revision: number) {
+async function handOver(deps: Deps, notificationId: string, channel: 'sms' | 'whatsapp', phone: string, message: string) {
   const key = `${notificationId}:${channel}`;
-  const sent = await deps.vendor.send(channel, key, phone, text(revision)).catch((err) => {
+  const sent = await deps.vendor.send(channel, key, phone, message).catch((err) => {
     log.warn({ err, key }, 'vendor did not answer; the reconciler will look again');
     return undefined;
   });
@@ -164,19 +182,19 @@ export async function reconcileOnce(deps: Deps, batch = 200): Promise<number> {
   // 1. Handed over, but we do not know whether the vendor took it (we may have died in between).
   const sending = (
     await db.execute(sql`
-      select d.notification_id as id, d.channel, c.phone, n.revision
+      select d.notification_id as id, d.channel, c.phone, n.revision, n.message
         from deliveries d join notifications n on n.id = d.notification_id
         left join contacts c on c.application_no = n.application_no
        where d.state = 'sending' and d.updated_at < now() - interval '5 seconds'
-       limit ${batch} for update of d skip locked`)
-  ).rows as unknown as { id: string; channel: 'sms' | 'whatsapp'; phone: string; revision: number }[];
+       limit ${batch}`)
+  ).rows as unknown as { id: string; channel: 'sms' | 'whatsapp'; phone: string; revision: number; message: string | null }[];
   for (const d of sending) {
     const known = await vendor.byKey(d.channel, `${d.id}:${d.channel}`).catch(() => undefined);
     if (known) {
       await db.update(deliveries).set({ state: 'sent', vendorId: known.id, updatedAt: new Date() }).where(and(eq(deliveries.notificationId, d.id), eq(deliveries.channel, d.channel)));
     } else {
       // The same key again: a vendor that already has it will not send a second copy.
-      await handOver(deps, d.id, d.channel, d.phone, d.revision);
+      await handOver(deps, d.id, d.channel, d.phone, d.message ?? text(d.revision));
       await db.update(deliveries).set({ updatedAt: new Date() }).where(and(eq(deliveries.notificationId, d.id), eq(deliveries.channel, d.channel), eq(deliveries.state, 'sending')));
     }
     changed++;

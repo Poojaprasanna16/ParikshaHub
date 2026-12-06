@@ -27,8 +27,12 @@ export const notifications = pgTable(
     examId: text('exam_id').notNull(),
     revision: integer('revision').notNull(),
     applicationNo: text('application_no').notNull(),
-    rank: integer('rank').notNull(),
-    normalised: numeric('normalised', { precision: 8, scale: 2 }).notNull(),
+    /** 'result' for result notices; 'seat' when a candidate's seat moved (the exam id is then 'seat'). */
+    kind: text('kind').notNull().default('result'),
+    /** The text to send. Empty for result notices, which are worded from the revision. */
+    message: text('message'),
+    rank: integer('rank'),
+    normalised: numeric('normalised', { precision: 8, scale: 2 }),
     /** Set when some channel confirmed delivery. */
     reachedAt: timestamp('reached_at', { withTimezone: true }),
     reachedVia: text('reached_via'),

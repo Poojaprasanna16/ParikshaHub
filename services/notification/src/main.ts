@@ -1,6 +1,6 @@
-import { ApplicationConfirmed, connectBus, decodeEvent, handleOnce, log, queues, requireEnv, ResultRevisionReady, ResultRows, topology } from '@ph/shared';
+import { ApplicationConfirmed, connectBus, decodeEvent, handleOnce, log, queues, requireEnv, ResultRevisionReady, ResultRows, SeatChanged, topology } from '@ph/shared';
 import { createApi } from './api';
-import { applyReady, applyRows } from './dispatch';
+import { applyReady, applyRows, applySeatChange } from './dispatch';
 import { contacts } from './schema';
 import { setup } from './setup';
 
@@ -14,6 +14,9 @@ connectBus({ url: requireEnv('RABBITMQ_URL'), topology })
       await handleOnce(deps.db, 'notification.contacts', event, async (tx) => {
         await tx.insert(contacts).values({ applicantId: a.applicantId, applicationNo: a.applicationNo, phone: a.phone ?? null }).onConflictDoNothing();
       });
+    });
+    await bus.consume(queues.notificationSeats, 10, async (event) => {
+      await applySeatChange(deps.db, event, decodeEvent(SeatChanged, event));
     });
     await bus.consume(queues.notificationRows, 4, async (event) => {
       if (event.type === ResultRows.type) {
