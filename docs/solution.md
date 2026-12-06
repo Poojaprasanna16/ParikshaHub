@@ -226,7 +226,7 @@ Accounts made before email was asked have none and get no mail. The address is n
 
 ## Use of AI
 
-Code, tests and documents were written with Claude Code (Claude Sonnet 5.5), directed and reviewed by the candidate. Documents, load numbers and scenario results were produced by running the commands in the README; anything not run is marked as an estimate or not built. Checked by: type check,
+Code, tests and documents were written with an AI coding assistant, directed and reviewed by the candidate. Documents, load numbers and scenario results were produced by running the commands in the README; anything not run is marked as an estimate or not built. Checked by: type check,
 tests against real Postgres, RabbitMQ and Redis, property tests of the allocator on
 random inputs, and scenario runs against the running system. The shared messaging
 skeleton was drafted about 00:30 IST on 5 December, before the 10:00 start.
