@@ -104,6 +104,32 @@ const W = 16;
 const H = 600;
 const CELL = 4;
 
+/** What the machine could read from a stored scan: the answers, and which questions it was unsure about (a half-dark bubble). */
+async function machineReading(examId: string, sha256: string) {
+  const bytes = new Uint8Array(await (await fetch(await imageUrl(`/evaluation/admin/exams/${examId}/images/${sha256}/file`, 'staff'))).arrayBuffer());
+  const header = /^P5
+# sheet (\S+) ([123])
+(\d+) (\d+)
+255
+/.exec(new TextDecoder('latin1').decode(bytes.subarray(0, 100)));
+  if (!header) return undefined;
+  const pixels = bytes.subarray(header[0].length);
+  let answers = '';
+  const unsure: number[] = [];
+  for (let q = 0; q < 150; q++) {
+    const marked: string[] = [];
+    for (let o = 0; o < 4; o++) {
+      let total = 0;
+      for (let y = 0; y < CELL; y++) for (let x = 0; x < CELL; x++) total += pixels[(q * CELL + y) * W + o * CELL + x] ?? 240;
+      const dark = total / (CELL * CELL);
+      if (dark < 80) marked.push('ABCD'[o]!);
+      else if (dark < 180 && !unsure.includes(q + 1)) unsure.push(q + 1);
+    }
+    answers += marked.length === 0 ? '-' : marked.length === 1 ? marked[0] : '*';
+  }
+  return { answers, unsure };
+}
+
 /** Draws a stored scan so staff can see what is wrong with it. 150 questions in 5 columns of 30; each bubble is a square. */
 function ScanViewer({ examId, sha256 }: { examId: string; sha256: string }) {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -286,6 +312,7 @@ export function Exams() {
   const [faulty, setFaulty] = useState(true);
   const [reviewing, setReviewing] = useState<string>();
   const [answers, setAnswers] = useState('');
+  const [hint, setHint] = useState('');
   const [viewing, setViewing] = useState<string>();
   const [looking, setLooking] = useState<{ sha256: string; title: string }>();
   const [log, setLog] = useState<{ at: string; text: string }[]>([]);
@@ -503,9 +530,18 @@ export function Exams() {
                     <Button
                       size="small"
                       type="primary"
-                      onClick={() => {
+                      onClick={async () => {
                         setReviewing(row.who);
                         setAnswers('-'.repeat(150));
+                        setHint('Reading the scan...');
+                        const read = await machineReading(examId, row.file).catch(() => undefined);
+                        if (!read) return setHint('The scan could not be read, so type all 150 answers.');
+                        setAnswers(read.answers);
+                        setHint(
+                          read.unsure.length
+                            ? `Filled in from what the scanner read. It was unsure about question ${read.unsure.join(', ')}: check that one against the paper and fix it if needed.`
+                            : 'Filled in from what the scanner read. Check it against the paper.',
+                        );
                       }}
                     >
                       Enter answers
@@ -580,7 +616,8 @@ export function Exams() {
           }, 'Sheet reviewed')
         }
       >
-        <p className="muted">150 characters, one per question: A, B, C, D, - for blank, * for more than one.</p>
+        <p className="muted">150 characters, one per question, no spaces: A, B, C, D, - for blank, * for two bubbles.</p>
+        {hint && <Alert type="info" showIcon style={{ marginBottom: 8 }} title={hint} />}
         <Input.TextArea rows={5} className="mono" value={answers} maxLength={150} showCount onChange={(e) => setAnswers(e.target.value.toUpperCase())} />
       </Modal>
     </div>
