@@ -1,5 +1,7 @@
+import { UploadOutlined } from '@ant-design/icons';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Alert, Button, Checkbox, Col, Form, PageHeader, Result, Row, SectionCard, Select, Spin } from '../../components/ui';
+import { Alert, AntApp, Button, Checkbox, Col, Descriptions, Form, PageHeader, Result, Row, SectionCard, Select, Spin, Upload } from '../../components/ui';
 import { request } from '../../lib/api';
 import { useAction, useLoad } from '../../lib/hooks';
 import { getWindow, when } from '../../lib/settings';
@@ -13,6 +15,15 @@ export function Apply() {
   const { data: window } = useLoad(getWindow);
   const { busy, act } = useAction();
   const navigate = useNavigate();
+  const { message } = AntApp.useApp();
+  const [photo, setPhoto] = useState<File>();
+  const [preview, setPreview] = useState<string>();
+  useEffect(() => {
+    if (!photo) return setPreview(undefined);
+    const url = URL.createObjectURL(photo);
+    setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [photo]);
   if (!me || !window) return error ? <Alert type="error" title={error} /> : <Spin />;
 
   if (me.feeStatus !== 'not_applied') {
@@ -33,6 +44,9 @@ export function Apply() {
 
   const submit = ({ d1, d2, d3, ...rest }: any) =>
     act(async () => {
+      if (!photo) throw new Error('Upload your photo before submitting');
+      // The photo goes first: if it fails nothing is submitted, and the application cannot be edited later.
+      await request('/examops/me/photo', { as: 'applicant', method: 'PUT', file: photo });
       await request('/application/applications/me', {
         as: 'applicant',
         body: { ...rest, districtPreferences: [d1, d2, d3] },
@@ -43,7 +57,19 @@ export function Apply() {
   return (
     <div className="stack">
       <PageHeader title="Apply for the exam" subtitle="Saptagiri State Recruitment Examination. Check carefully: this cannot be edited later." />
-      <SectionCard title="Exam choices">
+      <SectionCard title="Your details">
+        <Descriptions
+          column={{ xs: 1, md: 2 }}
+          items={[
+            { key: 'n', label: 'Name', children: me.name },
+            { key: 'a', label: 'Application number', children: me.applicationNo },
+            { key: 'd', label: 'Date of birth', children: me.dateOfBirth },
+            { key: 'p', label: 'Mobile number', children: me.phone },
+            { key: 'e', label: 'Email', children: me.email ?? 'Not given' },
+          ]}
+        />
+      </SectionCard>
+      <SectionCard title="Exam choices and photo">
         <Form layout="vertical" onFinish={submit} initialValues={{ needsGroundFloor: false, needsScribe: false }}>
           <Row gutter={12}>
             <Col xs={24} md={12}>
@@ -74,6 +100,25 @@ export function Apply() {
               </Col>
             ))}
           </Row>
+
+          <p>
+            <strong>Photo</strong> <span className="muted">(required; JPEG or PNG, up to 1 MB. It is printed on your admit card.)</span>
+          </p>
+          <div className="need">
+            <Upload
+              accept="image/jpeg,image/png"
+              showUploadList={false}
+              beforeUpload={(file) => {
+                if (!['image/jpeg', 'image/png'].includes(file.type)) message.error('Use a JPEG or PNG photo');
+                else if (file.size > 1024 * 1024) message.error('The photo must be 1 MB or smaller');
+                else setPhoto(file);
+                return false;
+              }}
+            >
+              <Button icon={<UploadOutlined />}>{photo ? 'Choose a different photo' : 'Choose photo'}</Button>
+            </Upload>
+            {preview && <img src={preview} alt="Your photo" style={{ display: 'block', marginTop: 12, width: 120, height: 150, objectFit: 'cover', borderRadius: 8, border: '1px solid #d9d9d9' }} />}
+          </div>
 
           <p>
             <strong>Disability support</strong> <span className="muted">(optional; tick any that apply, or neither)</span>

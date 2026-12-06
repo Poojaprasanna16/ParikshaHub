@@ -99,6 +99,7 @@ export function Dashboard() {
                 { label: 'Name', children: me.name },
                 { label: 'Date of birth', children: me.dateOfBirth },
                 { label: 'Phone', children: me.phone },
+                { label: 'Email', children: me.email ?? 'Not given' },
                 ...(applied
                   ? [
                       { label: 'Category', children: me.category },

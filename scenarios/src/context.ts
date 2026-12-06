@@ -72,6 +72,7 @@ export function createContext(seed: number) {
         name: indianName(int(0, 2399)),
         dateOfBirth: `${int(1985, 2005)}-0${int(1, 9)}-1${int(0, 9)}`,
         phone: `9${int(100000000, 999999999)}`,
+        email: `candidate${int(1, 999999999)}@example.test`,
         password: 'scenario-password',
       });
       // The seed repeats numbers between runs, so a taken one is simply replaced.

@@ -5,6 +5,7 @@ export interface Me {
   name: string;
   dateOfBirth: string;
   phone: string;
+  email?: string | null;
   feeStatus: 'not_applied' | 'unpaid' | 'paid' | 'waived';
   /** Null until the person applies for the exam. */
   category: string | null;

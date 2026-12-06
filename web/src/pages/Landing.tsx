@@ -27,7 +27,6 @@ export function Landing() {
     <div className="landing">
       <Hero
         title="Saptagiri State Recruitment Examination"
-        text="From registration to marks, in one place. This is a demonstration for a fictional board: do not enter real personal data."
         points={[
           [<UserAddOutlined />, 'Register once with your details'],
           [<FormOutlined />, 'Apply for the exam with three district choices'],
@@ -98,7 +97,7 @@ function Register({ done }: { done: (token: string) => void }) {
       const created = await request('/application/registrations', { body });
       modal.success({
         title: 'Registration complete',
-        content: `Your application number is ${created.applicationNo}. Note it down: you need it to sign in again. Next, apply for the exam.`,
+        content: `Your application number is ${created.applicationNo}. We have also emailed it to you. Note it down: you need it to sign in again. Next, apply for the exam.`,
         onOk: () => done(created.token),
       });
     });
@@ -153,6 +152,20 @@ function Register({ done }: { done: (token: string) => void }) {
             ]}
           >
             <Input inputMode="numeric" maxLength={10} />
+          </Form.Item>
+        </Col>
+        <Col xs={24}>
+          <Form.Item
+            name="email"
+            label="Email address"
+            extra="Your application number and admit card notices are sent here."
+            normalize={(v: string) => v.trim().toLowerCase()}
+            rules={[
+              { required: true, message: 'Enter your email address' },
+              { type: 'email', message: 'Enter a valid email address' },
+            ]}
+          >
+            <Input type="email" autoComplete="email" />
           </Form.Item>
         </Col>
         <Col xs={24} sm={12}>

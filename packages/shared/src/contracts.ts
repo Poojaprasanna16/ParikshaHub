@@ -18,7 +18,22 @@ export const ApplicationConfirmed = defineEvent({
     needsScribe: z.boolean(),
     /** Added later and optional, so consumers on the old shape keep working (see docs/events.md). */
     phone: z.string().optional(),
+    email: z.string().optional(),
   }),
+});
+
+/** An account was created. Notification mails the person their application number. */
+export const AccountRegistered = defineEvent({
+  type: 'account.registered',
+  version: 1,
+  schema: z.object({ applicantId: z.uuid(), applicationNo: z.string(), name: z.string(), email: z.string(), phone: z.string().optional() }),
+});
+
+/** A final admit card (not a trial) is ready to download. A new photo or seat gives a new version. */
+export const AdmitCardReady = defineEvent({
+  type: 'admit-card.ready',
+  version: 1,
+  schema: z.object({ applicantId: z.uuid(), applicationNo: z.string(), cardId: z.uuid(), version: z.number().int() }),
 });
 
 /** Work order for the allocation worker. */
@@ -160,6 +175,8 @@ export const queues = {
   resultsApplicants: { name: 'results.application-confirmed', bindings: [ApplicationConfirmed.type], retryDelaysMs: RETRIES },
   resultsRows: { name: 'results.rows', bindings: [ResultRows.type, ResultRevisionReady.type], retryDelaysMs: RETRIES },
   notificationContacts: { name: 'notification.application-confirmed', bindings: [ApplicationConfirmed.type], retryDelaysMs: RETRIES },
+  notificationAccounts: { name: 'notification.accounts', bindings: [AccountRegistered.type], retryDelaysMs: RETRIES },
+  notificationCards: { name: 'notification.admit-cards', bindings: [AdmitCardReady.type], retryDelaysMs: RETRIES },
   notificationSeats: { name: 'notification.seat-changes', bindings: [SeatChanged.type], retryDelaysMs: RETRIES },
   notificationRows: { name: 'notification.rows', bindings: [ResultRows.type, ResultRevisionReady.type], retryDelaysMs: RETRIES },
 } satisfies Record<string, QueueDef>;

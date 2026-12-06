@@ -9,6 +9,8 @@ export const applicants = pgTable('applicants', {
   name: text('name').notNull(),
   dateOfBirth: date('date_of_birth').notNull(),
   phone: text('phone').notNull(),
+  /** Where the application number and admit card notices go. Empty only for accounts made before email was asked. */
+  email: text('email'),
   /** Salted scrypt hash. Empty never matches. */
   passwordHash: text('password_hash').notNull().default(''),
   /** The exam choices below stay empty until the person applies. */

@@ -28,11 +28,12 @@ export async function demoData(ctx: Context, count = 10) {
       phone: `${ctx.int(6, 9)}${String(ctx.int(0, 999_999_999)).padStart(9, '0')}`,
       password: 'demo-password',
     };
+    const email = `${person.name.toLowerCase().replace(/[^a-z]+/g, '.').replace(/^\.|\.$/g, '')}${ctx.int(1, 99)}@example.test`;
     const [needsGround, needsScribe, willPay] = [ctx.int(1, 100), ctx.int(1, 100), ctx.int(1, 10)];
     const disabled = category === 'PWD';
     const third = [1, 2, 3, 4, 5].map((k) => ((second + k * 7) % 30) + 1).find((d) => d !== first && d !== second)!;
 
-    const account = await ctx.send('POST', `${ctx.api}/registrations`, person);
+    const account = await ctx.send('POST', `${ctx.api}/registrations`, { ...person, email });
     if (account.status === 409) {
       made.existing++;
       continue;

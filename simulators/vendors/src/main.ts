@@ -87,6 +87,23 @@ for (const name of ['sms', 'whatsapp'] as const) {
   });
 }
 
+// A mailbox standing in for an email provider. Sending the same key again stores nothing new.
+// Look at it with  GET /mail?to=<address>  (all mails, newest first).
+const mailbox = { byKey: new Map<string, { id: string; key: string; to: string; subject: string; text: string; at: string }>() };
+app.post('/email/send', (req, res) => {
+  const { key, to, subject, text } = z.object({ key: z.string().min(1), to: z.string().min(3), subject: z.string(), text: z.string() }).parse(req.body);
+  const known = mailbox.byKey.get(key);
+  if (known) return void res.status(202).json({ id: known.id });
+  const m = { id: `mail-${mailbox.byKey.size + 1}`, key, to, subject, text, at: new Date().toISOString() };
+  mailbox.byKey.set(key, m);
+  res.status(202).json({ id: m.id });
+});
+app.get('/mail', (req, res) => {
+  const to = typeof req.query.to === 'string' ? req.query.to.toLowerCase() : undefined;
+  const all = [...mailbox.byKey.values()].filter((m) => !to || m.to.toLowerCase() === to).reverse();
+  res.json({ count: all.length, mails: all });
+});
+
 // A recruiting department's endpoint. It checks the signature, and keeps each notice id once.
 const department = {
   down: new Set<number>(),
