@@ -159,6 +159,10 @@ paths:
     get: { summary: Current key, security: [{ bearer: [] }], tags: [evaluation], parameters: [{ name: examId, in: path, required: true, schema: { type: string } }], responses: { '200': { description: Key } } }
   /admin/exams/{examId}/marks:
     get: { summary: Marks list (marks.view), security: [{ bearer: [] }], tags: [evaluation], parameters: [{ name: examId, in: path, required: true, schema: { type: string } }], responses: { '200': { description: Marks } } }
+  /admin/exams/{examId}/sheets:
+    get: { summary: Sheets read so far with marks under the newest key (marks.view), security: [{ bearer: [] }], tags: [evaluation], parameters: [{ name: examId, in: path, required: true, schema: { type: string } }], responses: { '200': { description: Sheets } } }
+  /admin/exams/{examId}/sheets/{applicationNo}:
+    get: { summary: One sheet's answers next to the newest key, with marks per key version (marks.view), security: [{ bearer: [] }], tags: [evaluation], parameters: [{ name: examId, in: path, required: true, schema: { type: string } }, { name: applicationNo, in: path, required: true, schema: { type: string } }], responses: { '200': { description: Sheet } } }
   /admin/exams/{examId}/sheets/{applicationNo}/explain:
     get: { summary: Question-by-question explanation of one sheet, security: [{ bearer: [] }], tags: [evaluation], parameters: [{ name: examId, in: path, required: true, schema: { type: string } }, { name: applicationNo, in: path, required: true, schema: { type: string } }], responses: { '200': { description: Explanation } } }
   /admin/exams/{examId}/review:

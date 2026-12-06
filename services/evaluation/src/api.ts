@@ -116,6 +116,8 @@ export function createApi(options: ApiOptions) {
                (select count(*) from images where exam_id = ${examId})::int as images,
                (select count(*) from sheets where exam_id = ${examId})::int as sheets,
                (select count(distinct application_no) from sheets where exam_id = ${examId})::int as candidates,
+               (select count(*) from scores where exam_id = ${examId} and key_version = (select coalesce(max(version), 0) from answer_keys where exam_id = ${examId}))::int as scored,
+               (select count(*) from sheets where exam_id = ${examId} and answers is not null)::int as "readable",
                (select coalesce(max(version), 0) from answer_keys where exam_id = ${examId})::int as "keyVersion",
                (select coalesce(max(version), 0) from normalisations where exam_id = ${examId})::int as "normalisationVersion",
                (select coalesce(max(key_version), 0) from normalisations where exam_id = ${examId})::int as "normalisedKeyVersion"`)
@@ -156,6 +158,41 @@ export function createApi(options: ApiOptions) {
          and n.version = (select max(version) from normalisations where exam_id = ${examId})
        order by ns.application_no`);
     res.json(rows.rows);
+  });
+
+  /** Every sheet read so far, with its marks under the newest key. Capped, newest first. */
+  app.get('/admin/exams/:examId/sheets', viewMarks, async (req, res) => {
+    const examId = id.parse(req.params.examId);
+    const rows = await db.execute(sql`
+      with latest as (select coalesce(max(version), 0) as v from answer_keys where exam_id = ${examId}),
+           norm as (select max(version) as v from normalisations where exam_id = ${examId})
+      select s.application_no as "applicationNo", s.shift, (s.answers is not null) as readable,
+             sc.raw::float as raw, sc.correct, sc.wrong, ns.normalised::float as normalised
+        from sheets s
+        left join scores sc on sc.exam_id = s.exam_id and sc.application_no = s.application_no and sc.key_version = (select v from latest)
+        left join normalised_scores ns on ns.exam_id = s.exam_id and ns.application_no = s.application_no and ns.version = (select v from norm)
+       where s.exam_id = ${examId}
+       order by s.seq desc limit 500`);
+    res.json(rows.rows);
+  });
+
+  /** One sheet as read, next to the newest answer key, so staff can see exactly what was marked. */
+  app.get('/admin/exams/:examId/sheets/:applicationNo', viewMarks, async (req, res) => {
+    const examId = id.parse(req.params.examId);
+    const applicationNo = id.parse(req.params.applicationNo);
+    const [sheet] = await db.select().from(sheets).where(and(eq(sheets.examId, examId), eq(sheets.applicationNo, applicationNo)));
+    if (!sheet) throw new HttpError(404, 'no sheet for this candidate');
+    const [key] = await db.select().from(answerKeys).where(eq(answerKeys.examId, examId)).orderBy(desc(answerKeys.version)).limit(1);
+    const record = await explain(examId, applicationNo);
+    res.json({
+      applicationNo,
+      shift: sheet.shift,
+      answers: sheet.answers,
+      keyVersion: key?.version ?? null,
+      key: key ? key.shifts[String(sheet.shift) as keyof ShiftKeys] : null,
+      marks: record?.marks ?? [],
+      changes: record?.changes ?? [],
+    });
   });
 
   app.get('/admin/exams/:examId/sheets/:applicationNo/explain', sheetWork, async (req, res) => {

@@ -11,12 +11,14 @@ import {
   Modal,
   PageHeader,
   Popconfirm,
+  Progress,
   SectionCard,
   Select,
   StatCards,
   StatusTag,
   Steps,
   Switch,
+  Tag,
 } from '../../components/ui';
 import { useAction, useLoad } from '../../lib/hooks';
 import { examLabel, labelText } from '../../lib/labels';
@@ -31,6 +33,71 @@ const BLOCKERS: Record<string, string> = {
   awaitingReview: 'sheets waiting for a person',
   unscored: 'sheets waiting to be scored',
 };
+
+/** What each step does when clicked, and what to expect. Shown to staff and in the demo. */
+const GUIDE = [
+  {
+    title: 'Scan sheets',
+    does: 'The district scanning hub sends answer-sheet images to the system. Here a simulator makes the sheets: each has a candidate number, a shift and 150 random answers.',
+    then: 'Each image is stored, then read by a worker. Readable sheets appear in "Sheets read". Smudged or damaged ones appear in "Needs a person".',
+  },
+  {
+    title: 'Provisional key',
+    does: 'Staff publish the first answer key (a random one here). Marking rule: right +1, wrong -0.25, blank 0.',
+    then: 'Every sheet is scored against it in chunks by workers. Normalisation then evens out easy and hard shifts, but only once nothing is waiting.',
+  },
+  {
+    title: 'Revised final key',
+    does: 'Experts correct the key: here three answers change, one question gets a second accepted answer and one is dropped.',
+    then: 'Every sheet is scored again. Old scores are kept, so you can open any sheet and see why its marks changed.',
+  },
+  {
+    title: 'Publish marks',
+    does: 'Marks, ranks and notices are released. No more keys can be published afterwards; a correction becomes a numbered revision.',
+    then: 'The merit list goes to the results service, candidates see their rank on My result, and SMS, WhatsApp and department notices are sent.',
+  },
+];
+
+interface Stage {
+  label: string;
+  done: number;
+  of: number;
+  hint: string;
+}
+
+function pipeline(s: any): Stage[] {
+  return [
+    { label: '1. Images received', done: s.images, of: s.filesListed, hint: 'files the hub promised and the system now holds' },
+    { label: '2. Sheets read', done: s.sheets, of: s.images, hint: 'images turned into candidate and answers' },
+    { label: '3. Sheets scored', done: s.scored, of: s.readable, hint: 'marked against the newest key' },
+    { label: '4. Normalised', done: s.normalisationVersion > 0 && s.normalisedKeyVersion === s.keyVersion ? s.scored : 0, of: s.scored, hint: 'marks adjusted for shift difficulty' },
+  ];
+}
+
+/** One sheet as the scanner read it, next to the key. Green right, red wrong, grey blank. */
+function SheetGrid({ detail }: { detail: any }) {
+  const cells = Array.from({ length: 150 }, (_, i) => {
+    const answer: string = detail.answers?.[i] ?? '-';
+    const q = detail.key?.[i];
+    let tone = 'grey';
+    if (q?.dropped) tone = 'blue';
+    else if (answer === '*') tone = 'orange';
+    else if (answer !== '-' && q) tone = q.accept.includes(answer) ? 'green' : 'red';
+    return { n: i + 1, answer, accept: q?.accept?.join('/') ?? '', tone };
+  });
+  const colours: Record<string, string> = { green: '#d9f7be', red: '#ffccc7', grey: '#f0f0f0', blue: '#bae0ff', orange: '#ffe7ba' };
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(15, 1fr)', gap: 4 }}>
+      {cells.map((c) => (
+        <div key={c.n} title={`Question ${c.n}: answered ${c.answer}${c.accept ? `, key ${c.accept}` : ''}`} style={{ background: colours[c.tone], borderRadius: 4, padding: '2px 0', textAlign: 'center', fontSize: 12, lineHeight: 1.2 }}>
+          <div className="muted" style={{ fontSize: 9 }}>{c.n}</div>
+          <strong>{c.answer}</strong>
+          <div className="muted" style={{ fontSize: 9 }}>{c.accept || ' '}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 /** Marks grouped into bands of ten for the chart. */
 function histogram(marks: { normalised: number }[]) {
@@ -48,21 +115,26 @@ export function Exams() {
   const [faulty, setFaulty] = useState(true);
   const [reviewing, setReviewing] = useState<string>();
   const [answers, setAnswers] = useState('');
+  const [viewing, setViewing] = useState<string>();
+  const [log, setLog] = useState<{ at: string; text: string }[]>([]);
+  const note = (text: string) => setLog((l) => [{ at: new Date().toLocaleTimeString(), text }, ...l].slice(0, 8));
   const { busy, act } = useAction();
 
   const exams = useLoad(() => staff<any[]>('/evaluation/admin/exams'), [], 5000);
   const state = useLoad(
     async () => {
-      const [summary, review, marks] = await Promise.all([
+      const [summary, review, marks, sheetList] = await Promise.all([
         staff(`/evaluation/admin/exams/${examId}/summary`),
         can('sheets.manage') ? staff(`/evaluation/admin/exams/${examId}/review`) : { sheets: [], problemImages: [] },
         staff<any[]>(`/evaluation/admin/exams/${examId}/marks`),
+        staff<any[]>(`/evaluation/admin/exams/${examId}/sheets`),
       ]);
-      return { summary, review, marks };
+      return { summary, review, marks, sheetList };
     },
     [examId],
     3000,
   );
+  const detail = useLoad(() => (viewing ? staff(`/evaluation/admin/exams/${examId}/sheets/${viewing}`) : Promise.resolve(undefined)), [viewing, examId]);
   const s = state.data?.summary;
   const sheetWork = can('sheets.manage');
   const published = Boolean(s?.publishAt);
@@ -90,6 +162,7 @@ export function Exams() {
         smudged: faulty && count > 1 ? [0] : [],
         corrupt: faulty && count > 2 ? [1] : [],
       });
+      note(`Scan sheets: the hub sent ${count} sheets${faulty && count > 1 ? ` (one smudged${count > 2 ? ', one damaged' : ''} on purpose)` : ' (all clean)'}. Watch the progress bars: they are stored, read, then scored.`);
     }, 'Sheets uploaded by the demo hub');
 
   const publishKey = (kind: 'provisional' | 'final') =>
@@ -98,6 +171,7 @@ export function Exams() {
       if (kind === 'provisional') shifts = randomKey();
       else shifts = reviseKey((await staff(`/evaluation/admin/exams/${examId}/key`)).shifts);
       await staff(`/evaluation/admin/exams/${examId}/keys`, { kind, shifts });
+      note(kind === 'final' ? 'Revised final key published: every sheet is being scored again. Open a sheet to see which answers changed.' : 'Provisional key published: every sheet read so far is being scored. Normalisation follows when nothing is waiting.');
     }, `${kind === 'final' ? 'Revised final' : 'Provisional'} key published, scoring started`);
 
   const options = [...new Set([examId, 'demo-exam', 'live', ...(exams.data ?? []).map((e) => e.id)])];
@@ -121,17 +195,30 @@ export function Exams() {
           </Flex>
         }
       />
-      <SectionCard>
-        <Steps current={step} items={['Scan sheets', 'Provisional key', 'Final key', 'Publish marks'].map((title) => ({ title }))} />
+      <SectionCard title="The four steps">
+        <Steps
+          current={step}
+          direction="vertical"
+          items={GUIDE.map((g, i) => ({
+            title: g.title,
+            description: (
+              <div style={{ maxWidth: 780 }}>
+                <div><strong>When you click:</strong> {g.does}</div>
+                <div><strong>What happens next:</strong> {g.then}</div>
+                {i === step && <Tag color="blue" style={{ marginTop: 6 }}>You are here: do this next</Tag>}
+              </div>
+            ),
+          }))}
+        />
       </SectionCard>
 
       <SectionCard title="Actions">
         <Flex gap={12} wrap align="center">
           {sheetWork && (
             <>
-          <span className="muted">Generated sheets</span>
+          <span className="muted" title="How many fake answer sheets the demo hub makes">Sheets to generate</span>
           <InputNumber min={0} max={5000} value={count} onChange={(n) => setCount(n ?? 0)} />
-          <Switch checked={faulty} onChange={setFaulty} checkedChildren="with faults" unCheckedChildren="clean" />
+          <Switch checked={faulty} onChange={setFaulty} checkedChildren="with 2 bad sheets" unCheckedChildren="all clean" />
           <Button icon={<ScanOutlined />} loading={busy} onClick={scan}>
             Scan sheets
           </Button>
@@ -171,6 +258,29 @@ export function Exams() {
             { label: 'Normalisation', value: s.normalisationVersion ? `v${s.normalisationVersion}` : 'none', icon: <SortAscendingOutlined />, tone: 'navy' },
           ]}
         />
+      )}
+
+      {s && (
+        <SectionCard title="Where the sheets are now (updates every 3 seconds)">
+          {pipeline(s).map((st) => (
+            <div key={st.label} style={{ marginBottom: 10 }}>
+              <div>
+                <strong>{st.label}</strong> <span className="muted">{st.done} of {st.of}: {st.hint}</span>
+              </div>
+              <Progress percent={st.of ? Math.round((st.done / st.of) * 100) : 0} size="small" />
+            </div>
+          ))}
+        </SectionCard>
+      )}
+
+      {log.length > 0 && (
+        <SectionCard title="What just happened">
+          {log.map((l, i) => (
+            <div key={`${l.at}-${i}`}>
+              <span className="muted mono">{l.at}</span> {l.text}
+            </div>
+          ))}
+        </SectionCard>
       )}
 
       {sheetWork && (
@@ -218,6 +328,24 @@ export function Exams() {
       </SectionCard>
       )}
 
+      <SectionCard title="Sheets as read by the scanner (click View to see the answers against the key)">
+        <DataTable
+          rowKey="applicationNo"
+          pagination={{ pageSize: 8, showSizeChanger: false }}
+          dataSource={state.data?.sheetList ?? []}
+          empty="No sheets read yet: click Scan sheets"
+          columns={[
+            { title: 'Candidate', dataIndex: 'applicationNo' },
+            { title: 'Shift', dataIndex: 'shift' },
+            { title: 'Read', dataIndex: 'readable', render: (r: boolean) => (r ? <Tag color="success">read</Tag> : <Tag color="warning">needs a person</Tag>) },
+            { title: 'Correct', dataIndex: 'correct', render: (v: number | null) => v ?? '-' },
+            { title: 'Wrong', dataIndex: 'wrong', render: (v: number | null) => v ?? '-' },
+            { title: 'Marks before adjusting', dataIndex: 'raw', render: (v: number | null) => v ?? '-' },
+            { title: 'Final marks', dataIndex: 'normalised', render: (v: number | null) => v ?? '-' },
+            { title: '', render: (_: unknown, row: any) => <Button size="small" onClick={() => setViewing(row.applicationNo)}>View</Button> },
+          ]}
+        />
+      </SectionCard>
       <SectionCard title="How the marks are spread">
         <BarsChart data={histogram(state.data?.marks ?? [])} x="band" series={[{ key: 'value', label: 'Candidates' }]} />
       </SectionCard>
@@ -234,6 +362,53 @@ export function Exams() {
           ]}
         />
       </SectionCard>
+
+      <Modal title={`Sheet ${viewing ?? ''}`} open={Boolean(viewing)} width={900} footer={null} onCancel={() => setViewing(undefined)}>
+        {detail.data ? (
+          <div className="stack">
+            <p className="muted">
+              Shift {detail.data.shift}. Each box: question number, the candidate's answer (bold), the accepted answer under it.
+              {detail.data.keyVersion ? ` Key version ${detail.data.keyVersion}.` : ' No key yet, so nothing is marked.'}
+            </p>
+            <div>
+              <Tag color="success">green = right</Tag> <Tag color="error">red = wrong (-0.25)</Tag> <Tag>grey = blank (0)</Tag> <Tag color="blue">blue = dropped (+1 for all)</Tag> <Tag color="warning">orange = two bubbles (wrong)</Tag>
+            </div>
+            {detail.data.answers ? <SheetGrid detail={detail.data} /> : <Alert type="warning" showIcon title="The scanner could not read this sheet, so it has no answers yet." />}
+            <DataTable
+              rowKey={(r: any) => `${r.keyVersion}-${r.normalisationVersion}`}
+              pagination={false}
+              size="small"
+              dataSource={detail.data.marks}
+              empty="Not marked yet"
+              columns={[
+                { title: 'Key version', dataIndex: 'keyVersion' },
+                { title: 'Correct', dataIndex: 'correct' },
+                { title: 'Wrong', dataIndex: 'wrong' },
+                { title: 'Marks before adjusting', dataIndex: 'raw' },
+                { title: 'Final marks', dataIndex: 'normalised', render: (v: number | null) => v ?? 'not yet' },
+              ]}
+            />
+            {detail.data.changes.flatMap((c: any) => c.questions.map((q: any) => ({ ...q, versions: `${c.fromKeyVersion} to ${c.toKeyVersion}` }))).length > 0 && (
+              <DataTable
+                rowKey={(r: any) => `${r.versions}-${r.question}`}
+                pagination={false}
+                size="small"
+                dataSource={detail.data.changes.flatMap((c: any) => c.questions.map((q: any) => ({ ...q, versions: `${c.fromKeyVersion} to ${c.toKeyVersion}` })))}
+                columns={[
+                  { title: 'Question', dataIndex: 'question' },
+                  { title: 'Answer', dataIndex: 'yourAnswer' },
+                  { title: 'Why it changed', dataIndex: 'reason' },
+                  { title: 'Key versions', dataIndex: 'versions' },
+                  { title: 'Before', dataIndex: 'marksBefore' },
+                  { title: 'After', dataIndex: 'marksAfter' },
+                ]}
+              />
+            )}
+          </div>
+        ) : (
+          <p>Loading...</p>
+        )}
+      </Modal>
 
       <Modal
         title={`Answers for ${reviewing}`}
