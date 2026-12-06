@@ -75,6 +75,12 @@ Test databases end in `_test`. Change `DB_PREFIX` or a password in `.env`, then
 `docker compose --profile tools down -v` and `docker compose up -d --build --wait`: the
 databases are created only on an empty data volume (`infra/postgres/init.sh`).
 
+### Emails
+
+Registration asks for an email address. The application number is mailed at once, and an admit card
+mail follows when a final card is ready. No real mail is sent: the vendor simulator keeps them.
+See them at http://localhost:4003/mail?to=your.address@example.test (or without `?to=` for all).
+
 ### A walk through the pages
 
 1. **New user? Register**, then **Apply now**, then **Pay ₹500**.

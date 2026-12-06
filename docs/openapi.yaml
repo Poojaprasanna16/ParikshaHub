@@ -53,7 +53,7 @@ paths:
     get: { summary: Public application window (closesAt, open), tags: [application], responses: { '200': { description: Window } } }
   /registrations:
     post:
-      summary: Register an account (name, aadhaarNumber, dateOfBirth, phone, password). Returns applicationNo and token. Must be 18+.
+      summary: Register an account (name, aadhaarNumber, dateOfBirth, phone, email, password). Returns applicationNo and token, and emails the application number. Must be 18+.
       tags: [application]
       responses: { '200': { description: Created }, '400': { description: Invalid }, '409': { description: Duplicate Aadhaar or window closed } }
   /sessions:
@@ -220,6 +220,8 @@ paths:
       responses: { '200': { description: Accepted }, '401': { description: Bad signature } }
 
   # ---------- vendors simulator (4003, test only; its GET /admin/stats is not listed because the path is shared with the application service; the SMS and WhatsApp endpoints are called by the notification worker only) ----------
+  /email/send: { post: { summary: Email vendor (called by the notification worker; idempotent by key), tags: [departments], responses: { '202': { description: Accepted } } } }
+  /mail: { get: { summary: Test only, mails the simulator received, newest first. Optional ?to=address, tags: [test], responses: { '200': { description: Mails } } } }
   /admin/switches: { post: { summary: Test only, set vendor fault switches, tags: [test], responses: { '200': { $ref: '#/components/responses/Ok' } } } }
   /admin/reset: { post: { summary: Test only, reset vendor state, tags: [test], responses: { '200': { $ref: '#/components/responses/Ok' } } } }
   /admin/departments/down: { post: { summary: Test only, make a department refuse notices, tags: [test], responses: { '200': { $ref: '#/components/responses/Ok' } } } }

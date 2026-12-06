@@ -184,6 +184,13 @@ row is keyed by the gateway payment id, so it cannot be paid twice.
 recorded, cards are reissued through the urgent queue, and one `seat.changed` event per change tells
 the candidate once.
 
+**25. Email.** Registration asks for an email address. The account and an `account.registered` event are
+saved together, and the notification service mails the application number. A final admit card (and each
+reissue) emits `admit-card.ready`, which becomes a mail saying where to download it. Mails are idempotent by
+key, so redelivered events send nothing new. Real mail is simulated: the vendor simulator keeps mails and shows
+them at `http://localhost:4003/mail?to=<address>`. The mail has a download link, not the PDF attached.
+Accounts made before email was asked have none and get no mail. The address is not verified.
+
 ## Known bugs and limitations
 
 - Scenarios run at reduced size (300 to 5,000 candidates) except seat allocation (9 lakh). Larger sizes are estimates (see operations).

@@ -37,7 +37,9 @@ A consumer does not guess at a version it does not know: the payload is checked 
 
 | Event type | Producer | Payload | Purpose |
 |---|---|---|---|
-| `application.confirmed` v1 | application | applicantId, applicationNo, name, dateOfBirth, appliedAt, districtPreferences[3], needsGroundFloor, needsScribe, phone? | Fee paid or waived. Starts everything downstream. |
+| `application.confirmed` v1 | application | applicantId, applicationNo, name, dateOfBirth, appliedAt, districtPreferences[3], needsGroundFloor, needsScribe, phone?, email? | Fee paid or waived. Starts everything downstream. |
+| `account.registered` v1 | application | applicantId, applicationNo, name, email, phone? | An account was created. Notification mails the application number. Saved with the account in one transaction. |
+| `admit-card.ready` v1 | examops | applicantId, applicationNo, cardId, version | A final card (not trial, not a test group) became ready. A new photo or seat gives a new version and a new mail. |
 | `allocation.requested` v1 | examops | runId | Work order for the allocation worker. |
 | `allocation.committed` v1 | examops | runId, cohort | A run became official seating. Triggers card creation. |
 | `admit-card.chunk-requested` v1 | examops | cohort, fromSeq, toSeq | A slice of a bulk card run. |
@@ -67,6 +69,8 @@ A consumer does not guess at a version it does not know: the payload is checked 
 | `results.application-confirmed` | application.confirmed | results | standard | Applicant names for the results read model. |
 | `results.rows` | result.rows, result.revision-ready | results | standard | Builds the read model; serves with scoring down. |
 | `notification.application-confirmed` | application.confirmed | notification | standard | Stores phone numbers. |
+| `notification.accounts` | account.registered | notification | standard | Stores the contact, mails the application number. |
+| `notification.admit-cards` | admit-card.ready | notification | standard | Mails where to download the card. People with no email are skipped, not retried. |
 | `notification.seat-changes` | seat.changed | notification | standard | One notice per (candidate, change). |
 | `notification.rows` | result.rows, result.revision-ready | notification worker (scalable) | standard | Plans notices, picks department selections. |
 
@@ -83,6 +87,7 @@ inbox makes replay safe.
   and any SMS the vendor never confirms (5 s), goes to WhatsApp (confirmation wait
   15 s) and finally to the in-app notice. Notices stuck in `sending` for over 5 s are
   re-examined by the reconciler.
+- **Email:** the notification service calls the mail vendor (`POST /email/send`, key `email:<applicant>:<kind>:<ref>`). The vendor is called before the event is recorded as handled, so a vendor failure retries through the queue, and a repeat sends nothing new (the vendor honours the key; `emails` has a unique `(applicant, kind, ref)`). Kinds: `application-number`, `admit-card` (ref = card version). The simulator keeps mails in memory: `GET http://localhost:4003/mail?to=<address>`.
 - **Department notices:** HTTP POST to `/department/<code>/notify` (the vendor
   simulator stands in for 40 departments). Failed calls retry with backoff, capped
   at 15 minutes in production and 8 seconds in the demo
