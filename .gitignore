@@ -5,3 +5,6 @@ coverage/
 *.log
 # The assessment brief is not ours to publish.
 *assessment*.pdf
+
+# Local settings and credentials: never committed. Copy .env.example to .env to change them.
+.env

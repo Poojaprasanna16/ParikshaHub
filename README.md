@@ -95,8 +95,9 @@ Open **http://localhost:8000** for the web pages.
 ### Database
 
 PostgreSQL 17, one database and one login per service, named after the project. Names and
-passwords come from [.env](.env) (dummy local values; `docker-compose.yml` has the same as
-defaults). Host port `55432`, for DBeaver or `psql`:
+passwords come from a local `.env` file, which is not committed (copy [.env.example](.env.example) to `.env`
+and choose your own). Without one, `docker-compose.yml` uses throwaway local defaults so one command still
+starts everything. Host port `55432`, for DBeaver or `psql`:
 
 | Service | Database and user | Password variable in `.env` |
 |---|---|---|
@@ -106,7 +107,7 @@ defaults). Host port `55432`, for DBeaver or `psql`:
 | results | `parikshahub_results` | `RESULTS_DB_PASSWORD` |
 | notification | `parikshahub_notification` | `NOTIFICATION_DB_PASSWORD` |
 
-Test databases end in `_test`. Change `DB_PREFIX` or a password in `.env`, then
+Test databases end in `_test`. Change `DB_PREFIX` or a password in your `.env`, then
 `docker compose --profile tools down -v` and `docker compose up -d --build --wait`: the
 databases are created only on an empty data volume (`infra/postgres/init.sh`).
 
