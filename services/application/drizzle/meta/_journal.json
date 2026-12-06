@@ -43,6 +43,13 @@
       "when": 1796536734544,
       "tag": "0005_objections",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796550767756,
+      "tag": "0006_email",
+      "breakpoints": true
     }
   ]
 }

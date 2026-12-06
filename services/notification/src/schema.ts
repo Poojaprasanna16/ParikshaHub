@@ -7,7 +7,26 @@ export const contacts = pgTable('contacts', {
   applicationNo: text('application_no').notNull().unique(),
   name: text('name'),
   phone: text('phone'),
+  email: text('email'),
 });
+
+/** One email per (person, kind, ref). The key makes a repeated event send nothing more. */
+export const emails = pgTable(
+  'emails',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    applicantId: uuid('applicant_id').notNull(),
+    /** 'application-number' or 'admit-card'. */
+    kind: text('kind').notNull(),
+    /** What the mail is about: empty for the application number, the card version for admit cards. */
+    ref: text('ref').notNull().default(''),
+    toAddress: text('to_address').notNull(),
+    subject: text('subject').notNull(),
+    vendorId: text('vendor_id'),
+    sentAt: timestamp('sent_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('one_email_per_kind_ref').on(t.applicantId, t.kind, t.ref)],
+);
 
 export const revisions = pgTable(
   'revisions',

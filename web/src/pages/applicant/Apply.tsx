@@ -65,6 +65,7 @@ export function Apply() {
             { key: 'a', label: 'Application number', children: me.applicationNo },
             { key: 'd', label: 'Date of birth', children: me.dateOfBirth },
             { key: 'p', label: 'Mobile number', children: me.phone },
+            { key: 'e', label: 'Email', children: me.email ?? 'Not given' },
           ]}
         />
       </SectionCard>

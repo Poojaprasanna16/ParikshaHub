@@ -75,6 +75,7 @@ const person = () => ({
   dateOfBirth: '2000-01-15',
   password: 'test-password',
   phone: '9000000000',
+  email: 'test.applicant@example.test',
 });
 
 async function register() {

@@ -4,6 +4,7 @@
 import { and, asc, between, eq, ne, sql } from 'drizzle-orm';
 import {
   AdmitCardChunk,
+  AdmitCardReady,
   AdmitCardUrgent,
   createEvent,
   enqueue,
@@ -102,10 +103,17 @@ export async function renderPending(cards: Cards, cardId: string): Promise<boole
   const objectKey = `cards/${card.cohort}/${card.id}.pdf`;
   await storage.put(objectKey, pdf, 'application/pdf');
   // "pending" in the condition: a card replaced meanwhile stays revoked.
-  await db
-    .update(admitCards)
-    .set({ status: 'ready', objectKey })
-    .where(and(eq(admitCards.id, card.id), eq(admitCards.status, 'pending')));
+  await db.transaction(async (tx) => {
+    const done = await tx
+      .update(admitCards)
+      .set({ status: 'ready', objectKey })
+      .where(and(eq(admitCards.id, card.id), eq(admitCards.status, 'pending')))
+      .returning({ id: admitCards.id });
+    // Tell the applicant by email, once per card version. Trial cards and test groups are not announced.
+    if (done.length > 0 && card.cohort === 'live') {
+      await enqueue(tx, createEvent(AdmitCardReady, { applicantId: card.applicantId, applicationNo: person.applicationNo, cardId: card.id, version: card.version }, await cards.clock.now()));
+    }
+  });
   return true;
 }
 

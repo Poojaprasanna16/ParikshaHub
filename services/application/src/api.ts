@@ -1,7 +1,7 @@
 import express from 'express';
 import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { checkPassword, handleErrors, hashPassword, HttpError, issueToken, outbox, permit, requirePermission, requireRole, sign, traceRequests, verifySignature, withTrace } from '@ph/shared';
+import { AccountRegistered, checkPassword, createEvent, enqueue, handleErrors, hashPassword, HttpError, issueToken, outbox, permit, requirePermission, requireRole, sign, traceRequests, verifySignature, withTrace } from '@ph/shared';
 import { decideQuestion, fileObjection, summarise } from './objections';
 import { announceConfirmed, applicationNo, applyResult, payExamFee, type Deps } from './payments';
 import { applicants, objections, paymentOrders, refunds } from './schema';
@@ -29,6 +29,7 @@ const registration = z.object({
   dateOfBirth: z.iso.date().refine((d) => d >= '1900-01-01', 'is too far in the past'),
   password: z.string().min(8).max(100),
   phone: z.string().regex(/^[6-9]\d{9}$/, 'must be 10 digits starting with 6, 7, 8 or 9'),
+  email: z.string().trim().toLowerCase().max(200).email('must be a valid email address'),
 });
 
 const examChoices = z.object({
@@ -82,16 +83,19 @@ export function createApi(options: ApiOptions) {
       throw new HttpError(422, `you must be at least ${MINIMUM_AGE} years old`);
     }
 
-    const [created] = await db
-      .insert(applicants)
-      .values({
-        ...person,
-        identityNumber: sign(identitySecret, aadhaarNumber),
-        passwordHash: await hashPassword(password),
-        feeStatus: 'not_applied',
-      })
-      .onConflictDoNothing({ target: applicants.identityNumber })
-      .returning();
+    const passwordHash = await hashPassword(password);
+    // The account and the "mail the application number" event are saved together.
+    const created = await db.transaction(async (tx) => {
+      const [row] = await tx
+        .insert(applicants)
+        .values({ ...person, identityNumber: sign(identitySecret, aadhaarNumber), passwordHash, feeStatus: 'not_applied' })
+        .onConflictDoNothing({ target: applicants.identityNumber })
+        .returning();
+      if (row) {
+        await enqueue(tx, createEvent(AccountRegistered, { applicantId: row.id, applicationNo: applicationNo(row.seq), name: row.name, email: person.email, phone: person.phone }, now));
+      }
+      return row;
+    });
     // Says nothing about the existing account: the caller may not be its owner.
     if (!created) throw new HttpError(409, 'an account already exists for this Aadhaar number');
 

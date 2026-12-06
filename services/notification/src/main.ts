@@ -2,9 +2,12 @@ import { ApplicationConfirmed, connectBus, decodeEvent, handleOnce, log, queues,
 import { createApi } from './api';
 import { applyReady, applyRows, applySeatChange } from './dispatch';
 import { contacts } from './schema';
+import { onAccountRegistered, onAdmitCardReady } from './mail';
+import { httpMail } from './vendor-client';
 import { setup } from './setup';
 
 const deps = await setup();
+const mailDeps = { db: deps.db, mail: httpMail(requireEnv('VENDORS_URL')), webUrl: process.env.PUBLIC_WEB_URL ?? 'http://localhost:8000' };
 createApi({ db: deps.db, tokenSecret: requireEnv('TOKEN_SECRET') }).listen(3000, () => log.info('notification service listening on 3000'));
 
 connectBus({ url: requireEnv('RABBITMQ_URL'), topology })
@@ -12,9 +15,11 @@ connectBus({ url: requireEnv('RABBITMQ_URL'), topology })
     await bus.consume(queues.notificationContacts, 20, async (event) => {
       const a = decodeEvent(ApplicationConfirmed, event);
       await handleOnce(deps.db, 'notification.contacts', event, async (tx) => {
-        await tx.insert(contacts).values({ applicantId: a.applicantId, applicationNo: a.applicationNo, name: a.name, phone: a.phone ?? null }).onConflictDoNothing();
+        await tx.insert(contacts).values({ applicantId: a.applicantId, applicationNo: a.applicationNo, name: a.name, phone: a.phone ?? null, email: a.email ?? null }).onConflictDoUpdate({ target: contacts.applicantId, set: { phone: a.phone ?? null, ...(a.email ? { email: a.email } : {}) } });
       });
     });
+    await bus.consume(queues.notificationAccounts, 10, (event) => onAccountRegistered(mailDeps, event));
+    await bus.consume(queues.notificationCards, 10, (event) => onAdmitCardReady(mailDeps, event));
     await bus.consume(queues.notificationSeats, 10, async (event) => {
       await applySeatChange(deps.db, event, decodeEvent(SeatChanged, event));
     });

@@ -42,6 +42,7 @@ export async function announceConfirmed(tx: Tx, a: typeof applicants.$inferSelec
       needsGroundFloor: a.needsGroundFloor!,
       needsScribe: a.needsScribe!,
       phone: a.phone,
+      email: a.email ?? undefined,
     },
     now,
   );
