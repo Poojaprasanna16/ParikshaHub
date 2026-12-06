@@ -25,7 +25,9 @@ export const paymentOrders = pgTable(
   {
     id: uuid('id').primaryKey().defaultRandom(),
     applicantId: uuid('applicant_id').notNull().references(() => applicants.id),
-    purpose: text('purpose', { enum: ['exam_fee'] }).notNull(),
+    purpose: text('purpose', { enum: ['exam_fee', 'objection'] }).notNull(),
+    /** Which objection an objection fee belongs to. Empty for the exam fee. */
+    ref: text('ref').notNull().default(''),
     amountPaise: integer('amount_paise').notNull(),
     status: text('status', { enum: ['pending', 'success', 'failed'] }).notNull(),
     gatewayPaymentId: text('gateway_payment_id').unique(),
@@ -34,8 +36,8 @@ export const paymentOrders = pgTable(
     nextCheckAt: timestamp('next_check_at', { withTimezone: true }).notNull(),
   },
   (t) => [
-    // The guarantee behind "charged once": one fee order per applicant, ever.
-    unique('one_order_per_applicant_and_purpose').on(t.applicantId, t.purpose),
+    // The guarantee behind "charged once": one order per applicant and purpose (and objection), ever.
+    unique('one_order_per_applicant_purpose_ref').on(t.applicantId, t.purpose, t.ref),
     index('orders_to_check').on(t.nextCheckAt).where(sql`${t.status} = 'pending'`),
   ],
 );
@@ -63,3 +65,25 @@ export const settings = pgTable('settings', {
   key: text('key').primaryKey(),
   value: text('value').notNull(),
 });
+
+/**
+ * An objection to the provisional answer key: one question, one fee of ₹100.
+ * The fee is paid through the same order machinery as the exam fee, and refunded
+ * (once) only if the objection is upheld.
+ */
+export const objections = pgTable(
+  'objections',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    applicantId: uuid('applicant_id').notNull().references(() => applicants.id),
+    examId: text('exam_id').notNull(),
+    question: integer('question').notNull(),
+    claimedAnswer: text('claimed_answer').notNull(),
+    note: text('note').notNull().default(''),
+    status: text('status', { enum: ['awaiting_payment', 'filed', 'upheld', 'rejected'] }).notNull().default('awaiting_payment'),
+    decisionReason: text('decision_reason'),
+    decidedAt: timestamp('decided_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique('one_objection_per_question').on(t.applicantId, t.examId, t.question), index('objections_by_question').on(t.examId, t.question, t.status)],
+);

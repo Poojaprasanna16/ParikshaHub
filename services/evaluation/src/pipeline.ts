@@ -1,5 +1,6 @@
 // Upload -> read -> score -> normalise. Each step is safe to repeat.
 import { createHash } from 'node:crypto';
+import type { Redis } from 'ioredis';
 import { and, asc, between, desc, eq, sql } from 'drizzle-orm';
 import {
   CorruptImage,
@@ -9,15 +10,20 @@ import {
   log,
   NormalisationRequested,
   readSheet,
+  ResultPublishRequested,
+  ResultRevisionReady,
+  ResultRows,
+  type ResultRow,
   ScoreChunk,
   SheetReceived,
   type Clock,
   type Db,
+  type Envelope,
   type Storage,
   type Tx,
 } from '@ph/shared';
 import { score, type ShiftKeys } from './scoring';
-import { answerKeys, attendance, batchFiles, exams, images, normalisations, scores, sheets } from './schema';
+import { alerts, answerKeys, attendance, batchFiles, exams, images, normalisations, resultRevisions, scores, sheets } from './schema';
 
 export const CHUNK_SIZE = 500;
 
@@ -25,7 +31,11 @@ export interface Deps {
   db: Db;
   clock: Clock;
   storage: Storage;
+  /** Only used to read the "normalisation is wrong for one shift" test fault. */
+  redis?: Redis;
 }
+
+export const BIAS_KEY = 'fault:normalisation-bias';
 
 export const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 
@@ -90,6 +100,7 @@ export async function processImage(deps: Deps, examId: string, hash: string) {
     if (!(err instanceof CorruptImage)) throw err;
     log.error({ examId, sha256: hash }, 'corrupt sheet image set aside for exam staff');
     await db.update(images).set({ status: 'corrupt', note: err.message }).where(where);
+    await db.insert(alerts).values({ examId, kind: 'corrupt-image', subject: hash, message: `A sheet image is damaged and needs a person: ${err.message}` }).onConflictDoNothing();
     return advance(deps, examId);
   }
 
@@ -104,6 +115,7 @@ export async function processImage(deps: Deps, examId: string, hash: string) {
     if (!sheet) {
       log.error({ examId, applicationNo: read.applicationNo }, 'second, different image for one candidate');
       await tx.update(images).set({ status: 'conflict', applicationNo: read.applicationNo }).where(where);
+      await tx.insert(alerts).values({ examId, kind: 'conflicting-image', subject: hash, message: `A second, different image arrived for ${read.applicationNo}; staff must choose.` }).onConflictDoNothing();
       return;
     }
     await tx.update(images).set({ status: 'processed', applicationNo: read.applicationNo }).where(where);
@@ -203,7 +215,9 @@ const countedMarks = (examId: string, keyVersion: number) => sql`
                         and a.application_no = sc.application_no and not a.present)`;
 
 /** normalised = (raw - shift mean) / shift sd * overall sd + overall mean, 2 decimals. */
-export async function normalise({ db }: Deps, examId: string, keyVersion: number) {
+export async function normalise({ db, redis }: Deps, examId: string, keyVersion: number) {
+  // Test fault: one shift's mean is wrong by an amount, as when a shift's data was mis-tagged. "2:10" = shift 2, +10.
+  const [biasShift = 0, biasAmount = 0] = ((await redis?.get(BIAS_KEY)) ?? '0:0').split(':').map(Number);
   await db.transaction(async (tx) => {
     await tx.select().from(exams).where(eq(exams.id, examId)).for('update');
     const key = await latestKey(tx, examId);
@@ -213,7 +227,7 @@ export async function normalise({ db }: Deps, examId: string, keyVersion: number
     const input = (
       await tx.execute<{ hash: string; n: number }>(sql`
         with marks as (${countedMarks(examId, keyVersion)})
-        select md5(coalesce(string_agg(concat_ws(',', application_no, shift, raw), ';' order by application_no), '')) as hash,
+        select md5(concat(coalesce(string_agg(concat_ws(',', application_no, shift, raw), ';' order by application_no), ''), ${`|${biasShift}:${biasAmount}`}::text)) as hash,
                count(*)::int as n from marks`)
     ).rows[0]!;
     if (input.n === 0) return;
@@ -236,7 +250,7 @@ export async function normalise({ db }: Deps, examId: string, keyVersion: number
       insert into normalised_scores (exam_id, version, application_no, normalised)
       select ${examId}, ${version}::int, m.application_no,
              -- A shift where everyone scored the same has no spread: give the overall mean.
-             round(case when s.sd = 0 then o.mean else (m.raw - s.mean) / s.sd * o.sd + o.mean end, 2)
+             round(case when s.sd = 0 then o.mean else (m.raw - (s.mean + case when m.shift = ${biasShift}::int then ${biasAmount}::numeric else 0 end)) / s.sd * o.sd + o.mean end, 2)
         from marks m join by_shift s using (shift) cross join overall o`);
     log.info({ examId, version, keyVersion, candidates: input.n }, 'normalisation done');
   });
@@ -276,11 +290,12 @@ export async function dismissImage(deps: Deps, examId: string, hash: string, not
     .where(and(eq(images.examId, examId), eq(images.sha256, hash), sql`${images.status} in ('corrupt', 'conflict')`))
     .returning();
   if (!done) throw new HttpError(409, 'only a corrupt or conflicting image can be dismissed');
+  await deps.db.update(alerts).set({ handledAt: new Date() }).where(and(eq(alerts.examId, examId), eq(alerts.subject, hash), sql`${alerts.handledAt} is null`));
   await advance(deps, examId);
 }
 
 /** Fixes which marks become visible, and when. */
-export async function schedulePublication({ db }: Deps, examId: string, at: Date) {
+export async function schedulePublication({ db, clock }: Deps, examId: string, at: Date) {
   await db.transaction(async (tx) => {
     const [exam] = await tx.select().from(exams).where(eq(exams.id, examId)).for('update');
     const key = await latestKey(tx, examId);
@@ -291,5 +306,82 @@ export async function schedulePublication({ db }: Deps, examId: string, at: Date
     }
     if (exam.publishAt) throw new HttpError(409, 'publication is already scheduled');
     await tx.update(exams).set({ publishAt: at, publishedNormalisation: latest.version }).where(eq(exams.id, examId));
+    await tx.insert(resultRevisions).values({
+      examId,
+      revision: 1,
+      normalisationVersion: latest.version,
+      keyVersion: key.version,
+      publishAt: at,
+      reason: 'First publication',
+    });
+    // The merit list is sent ahead of the minute, so the minute itself does no work.
+    await enqueue(tx, createEvent(ResultPublishRequested, { examId, revision: 1 }, await clock.now()));
+  });
+}
+
+/**
+ * A published result is never edited. When marks have to change (a corrected normalisation),
+ * the new marks become the next numbered revision, with the reason, visible at once.
+ */
+export async function publishRevision({ db, clock }: Deps, examId: string, reason: string) {
+  await db.transaction(async (tx) => {
+    const [exam] = await tx.select().from(exams).where(eq(exams.id, examId)).for('update');
+    if (!exam?.publishAt) throw new HttpError(409, 'nothing is published yet: schedule the first publication');
+    const key = await latestKey(tx, examId);
+    const [latest] = await tx.select().from(normalisations).where(eq(normalisations.examId, examId)).orderBy(desc(normalisations.version)).limit(1);
+    const [last] = await tx.select().from(resultRevisions).where(eq(resultRevisions.examId, examId)).orderBy(desc(resultRevisions.revision)).limit(1);
+    if (!key || !latest || !clear(await blockers(tx, examId)) || latest.keyVersion !== key.version) {
+      throw new HttpError(409, 'every sheet must be scored and normalised under the final key');
+    }
+    if (latest.version <= last!.normalisationVersion) throw new HttpError(409, 'the marks have not changed since the last revision');
+    const now = await clock.now();
+    const revision = last!.revision + 1;
+    await tx.update(exams).set({ publishedNormalisation: latest.version }).where(eq(exams.id, examId));
+    await tx.insert(resultRevisions).values({ examId, revision, normalisationVersion: latest.version, keyVersion: key.version, publishAt: now, reason });
+    await enqueue(tx, createEvent(ResultPublishRequested, { examId, revision }, now));
+  });
+}
+
+export const ROWS_PER_EVENT = 1000;
+
+/**
+ * Ranks one revision and sends it, 1,000 candidates at a time. Ranking: higher normalised
+ * mark, then fewer wrong answers, then the earlier date of birth. Candidates equal on all
+ * three share a rank. Sending again is safe: the receivers ignore rows they already have.
+ */
+export async function sendRevision({ db, clock }: Deps, examId: string, revision: number) {
+  const [rev] = await db.select().from(resultRevisions).where(and(eq(resultRevisions.examId, examId), eq(resultRevisions.revision, revision)));
+  if (!rev) return;
+  const rows = (
+    await db.execute(sql`
+      select sc.application_no as "applicationNo",
+             rank() over (order by ns.normalised desc, sc.wrong asc, coalesce(a.date_of_birth, '9999-12-31') asc)::int as rank,
+             ns.normalised::float as normalised, sc.raw::float as raw, sc.correct, sc.wrong, sh.shift,
+             sc.image_sha256 as "imageSha256"
+        from normalised_scores ns
+        join scores sc on sc.exam_id = ns.exam_id and sc.application_no = ns.application_no and sc.key_version = ${rev.keyVersion}
+        join sheets sh on sh.exam_id = ns.exam_id and sh.application_no = ns.application_no
+        left join applicant_numbers a on a.application_no = ns.application_no
+       where ns.exam_id = ${examId} and ns.version = ${rev.normalisationVersion}
+       order by 2, sc.application_no`)
+  ).rows as unknown as ResultRow[];
+
+  const now = await clock.now();
+  const events: Envelope[] = [];
+  for (let i = 0; i < rows.length; i += ROWS_PER_EVENT) {
+    events.push(createEvent(ResultRows, { examId, revision, chunk: i / ROWS_PER_EVENT, rows: rows.slice(i, i + ROWS_PER_EVENT) }, now));
+  }
+  const hash = createHash('sha256').update(rows.map((r) => `${r.applicationNo}:${r.rank}:${r.normalised}`).join(';')).digest('hex');
+  await db.transaction(async (tx) => {
+    for (let i = 0; i < events.length; i += 50) await enqueue(tx, ...events.slice(i, i + 50));
+    await tx.update(resultRevisions).set({ rowCount: rows.length, hash }).where(and(eq(resultRevisions.examId, examId), eq(resultRevisions.revision, revision)));
+    await enqueue(
+      tx,
+      createEvent(
+        ResultRevisionReady,
+        { examId, revision, count: rows.length, publishAt: rev.publishAt.toISOString(), reason: rev.reason, keyVersion: rev.keyVersion, normalisationVersion: rev.normalisationVersion, hash },
+        now,
+      ),
+    );
   });
 }

@@ -15,7 +15,7 @@ import {
   type Tx,
 } from '@ph/shared';
 import type { Gateway, PaymentResult } from './gateway-client';
-import { applicants, paymentOrders, refunds } from './schema';
+import { applicants, objections, paymentOrders, refunds } from './schema';
 import { assertOpen } from './settings';
 
 export const EXAM_FEE_PAISE = 500_00;
@@ -41,6 +41,7 @@ export async function announceConfirmed(tx: Tx, a: typeof applicants.$inferSelec
       districtPreferences: a.districtPreferences!,
       needsGroundFloor: a.needsGroundFloor!,
       needsScribe: a.needsScribe!,
+      phone: a.phone,
     },
     now,
   );
@@ -87,6 +88,11 @@ export async function applyResult({ db, clock }: Deps, orderId: string, result: 
       .update(paymentOrders)
       .set({ status: 'success', gatewayPaymentId: result.paymentId })
       .where(eq(paymentOrders.id, orderId));
+    if (order.purpose === 'objection') {
+      // Paid: the objection now counts.
+      await tx.update(objections).set({ status: 'filed' }).where(and(eq(objections.id, order.ref), eq(objections.status, 'awaiting_payment')));
+      return;
+    }
     const [applicant] = await tx
       .update(applicants)
       .set({ feeStatus: 'paid' })

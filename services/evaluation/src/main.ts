@@ -18,7 +18,7 @@ connectBus({ url: requireEnv('RABBITMQ_URL'), topology })
     await bus.consume(queues.evaluationApplications, 20, async (event) => {
       const a = decodeEvent(ApplicationConfirmed, event);
       await handleOnce(deps.db, 'evaluation.applicants', event, async (tx) => {
-        await tx.insert(applicantNumbers).values(a).onConflictDoNothing();
+        await tx.insert(applicantNumbers).values({ applicantId: a.applicantId, applicationNo: a.applicationNo, dateOfBirth: a.dateOfBirth }).onConflictDoNothing();
       });
     });
   })

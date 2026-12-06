@@ -1,19 +1,60 @@
-# Solution document (in progress)
+# Solution document
+
+Fictional board, simulated vendors, made-up data. Runs locally with Docker; there is no
+live deployment (the organisers said none is needed). See [README](../README.md) for commands,
+[events](events.md), [operations](operations.md), [openapi](openapi.yaml).
+
+## Architecture
+
+```
+ Browser --> nginx :8000 --> application   (accounts, fees, objections)   --- own DB
+                         --> examops       (seats, admit cards, centre cancel) --- own DB + object store
+                         --> evaluation    (sheets, keys, scoring, revisions)  --- own DB + object store
+                         --> results       (read model, rank lookups)          --- own DB + Redis cache
+             notification  (SMS > WhatsApp > in-app, departments)             --- own DB
+ Simulators: gateway :4001, scanning hub :4002, vendors :4003 (SMS, WhatsApp, 40 departments)
+
+ application --application.confirmed--> examops, evaluation, results, notification
+ examops     --allocation.*, admit-card.*, seat.changed--> examops workers, notification
+ evaluation  --sheet.received, score.chunk, normalisation, result.publish--> evaluation workers
+ evaluation  --result.rows, result.revision-ready--> results, notification   (broker: RabbitMQ)
+ Every producer: outbox table + relay.  Every consumer: inbox table (dedupe).  Redis: clock, faults, cache, rate limit.
+```
+
+**Boundaries.** Each service owns its database and login; none reads another's tables.
+Services talk by events, except two reads over HTTP (examops asks application whether the
+window is closed; notification talks to vendors). **Workers** (allocation, admit-card,
+evaluation, payment-reconciler, notification) are separate containers from the APIs so they
+scale and fail on their own. The results service stays up when evaluation is stopped because it holds its
+own copy of published rows.
 
 ## Scenario status
+
+Passing means: the runner prints all checks green and the invariant check after it is clean.
 
 | Scenario | State |
 |---|---|
 | 1 Payment timeout and duplicate callback | passes: test and runner |
 | 2 Allocation of 9 lakh applicants | passes: test (20,000) and runner (900,000, about 25 s per run on an 8-core laptop) |
-| 4 Admit cards, worker killed halfway | passes: test and runner (5,000 cards, 82 per second with 2 workers on an 8-core laptop, so about 3 hours for 9 lakh) |
-| 5 Photo change | test passes; no runner scenario yet |
+| 3 Centre cancelled | passes: runner. Scaled down: 262 candidates moved, not 900; others untouched; cards reissued; one notice each |
+| 4 Admit cards, worker killed halfway | passes: test and runner (5,000 cards, 82 per second with 2 workers, so about 3 hours for 9 lakh) |
+| 5 Photo change | passes: runner and test |
 | 7 Broken and repeated uploads | passes: test and runner |
+| 9 Answer key objections | passes: runner. Fee ₹100 charged once, refund once per payment |
 | 10 Revised key | passes: test and runner |
 | 11 Crash while re-scoring | passes: runner (3,000 sheets, not 3 lakh) |
+| 12 Result day, scoring down | passes: runner (300 candidates). Lookups load-tested: [operations](operations.md) |
+| 13 Notifications | passes: runner. SMS limit, 2% silent drops, WhatsApp fallback, no duplicates, a department down |
+| 14 Corrected result | passes: runner. New numbered revision with reason; old one kept; only changes sent to departments |
+| 16 Corrupt or conflicting image | passes: runner. Alert raised; sheet not silently scored |
 | 8 Review queue | partly: covered by a test; no runner scenario |
-| 15 Attendance, 16 Corrupt image | partly: core behaviour tested; no runner scenario, no alert beyond an error log |
-| 3, 6, 9, 12, 13, 14, 17, 18 | not built (17 has a unit test of event versioning only) |
+| 15 Attendance | partly: core behaviour tested; no runner scenario |
+| 17 Event versions | partly: unit test; optional `phone` field added to `application.confirmed` without breaking consumers |
+| 6 Download under load, 18 Merit list rebuild | not built |
+
+Invariants 2 to 4 are also checked under random action sequences
+(`services/evaluation/test/random-sequences.test.ts`, 40 runs of up to 20 actions).
+The brief's own invariant list is checked by `scenarios/src/invariants.ts` after each run.
 
 ## Open questions and what was decided
 
@@ -31,6 +72,10 @@
 | A shift where all raw marks are equal | Normalised mark is the overall mean. | The formula would divide by zero. |
 | Standard deviation | Population, not sample. | The whole population is marked. |
 | Not enough seats | The run fails and seats nobody. | A partial seating would silently drop candidates. |
+| What are the "posts" and departments? | 3,200 posts across 40 departments; the top 3,200 by rank are dealt out round-robin. | The brief gives no allocation rule. An assumption; configurable (`SELECT_POSTS`, `SELECT_DEPARTMENTS`). |
+| Rank ties | Higher normalised marks, then fewer wrong answers, then older candidate. | The brief gives no tie rule. |
+| One SMS limit, 9 lakh people | First 100/s by SMS, overflow by WhatsApp, in-app for everyone. | 9 lakh at 100/s takes 2.5 hours. |
+| Objection fee and window | ₹100 per question through the normal payment orders; no deadline tied to the provisional key. | The brief gives neither. Limitation. |
 
 ## Decision records
 
@@ -84,7 +129,7 @@ this and needs no extra server part. Cost: a large script (about 520 kB gzipped)
 which should be split before result day.
 
 **13. No answer key after publication.** Changing published marks needs a numbered
-revision with a reason (invariant 9). That is not built, so the key is refused.
+revision with a reason (invariant 9), so a new key is refused; use a revision (decision 20).
 
 **14. Register first, apply second.** An account holds the person's details; the
 exam choices are added later, once. The application time used for seat order is the
@@ -111,24 +156,52 @@ databases, so examops cannot check the date.
 **18. Admit cards wait for the last date.** For real applicants the seating service
 asks the application service whether the window has closed, and refuses to make
 cards, trial or final, until it has. If it cannot find out, it refuses. Made-up
-test groups are exempt. Trial cards sit in their own group, are visible to staff
-only, say "not valid" when their QR code is checked, and can be discarded; their
+test groups are exempt. Trial cards sit in their own group. A candidate with no real card sees their trial card, marked TRIAL on the page and
+in the PDF; its QR code says "not valid", and discarding withdraws it; their
 PDF files stay in storage unreferenced, as the storage layer has no delete.
 
-## Known limitations
+**19. A read model for results.** Evaluation sends merit lists as slices of 1,000 rows plus one
+"ready" event; the results service builds its own tables and answers lookups, so a scoring outage
+does not stop candidates seeing results. A revision is shown only when all rows have arrived and
+the publication time has passed. Cost: the data is stored twice. Lookups use a 1 s in-process
+pointer and a 300 s Redis cache; revisions are never edited, only added.
+
+**20. Result revisions, not edits.** A correction is a new numbered revision with a reason. The old
+rows stay, the candidate sees the history, departments receive only what changed.
+
+**21. Notifications: one row per (notice, channel).** The primary key makes a duplicate impossible;
+the vendor idempotency key is `<notice>:<channel>`. A reconciler re-examines notices stuck in
+sending or never confirmed, and moves them to the next channel. Rate limiting is a fixed one-second
+window in Redis (can briefly allow nearly double at a window edge).
+
+**22. Signed department notices.** Each department has its own HMAC key derived from one secret, and
+every retry has the same notice id (see [events](events.md)).
+
+**23. Objections.** Deciding a question upholds or rejects every objection filed against it. A refund
+row is keyed by the gateway payment id, so it cannot be paid twice.
+
+**24. Centre cancellation updates seats in place.** Only that centre's candidates move, each change is
+recorded, cards are reissued through the urgent queue, and one `seat.changed` event per change tells
+the candidate once.
+
+## Known bugs and limitations
+
+- Scenarios run at reduced size (300 to 5,000 candidates) except seat allocation (9 lakh). Larger sizes are estimates (see operations).
+- Departments, posts and the allocation rule are assumptions.
+- Merit list is built in memory in one query; fine for 9 lakh rows on this laptop, not tested beyond.
+- Rate limiter is a fixed window.
+- No tracing backend: correlation ids are in logs and events only.
+- Staff pages have no screens for revisions, alerts or objections; use the API.
+- Running scenarios leaves test applicants in the database. Reset with `docker compose --profile tools down -v`.
 
 - The evaluation service does not check sheets against the list of seated
   candidates, so a candidate who sat but has no uploaded sheet goes unnoticed
   unless attendance says they were present, and that check is not built either.
-- Publication only fixes which marks become visible and when. There is no merit
-  list, rank or read model yet.
 - The staff pages make up demo answer keys and ask the hub simulator for sheets.
   A real key would be uploaded by the examiners.
 - The web pages have no automated tests; they were checked by driving them in a
   headless browser on a desktop-sized screen.
-- Admit cards are verified by the exam operations service, not yet by a read model
-  that survives it being down.
-- A card without an uploaded photo shows an empty box.
+- Admit cards are verified by the exam operations service, not by a read model that survives it being down.
 - Admit card rendering is CPU bound; about 41 cards per second per worker.
 - Bulk card runs queue one behind another: a second cohort waits for the first.
   Urgent single cards do not wait.
@@ -136,7 +209,6 @@ PDF files stay in storage unreferenced, as the storage layer has no delete.
 - Applications confirmed after a run is committed get no seat yet. The closing date
   prevents this because seating cannot be made final until it has passed; payments
   already started before it can still confirm later, which is a small gap.
-- No application closing date.
 - Nobody verifies identity or phone number; there is no password reset.
 - Killing the allocation worker mid-run has not been tested live.
 - Payment gateway fault switches have no authentication.
@@ -147,7 +219,7 @@ PDF files stay in storage unreferenced, as the storage layer has no delete.
 
 ## Use of AI
 
-Code, tests and documents were written with Claude Code. Checked by: type check,
+Code, tests and documents were written with Claude Code (Claude Sonnet 5.5), directed and reviewed by the candidate. Documents, load numbers and scenario results were produced by running the commands in the README; anything not run is marked as an estimate or not built. Checked by: type check,
 tests against real Postgres, RabbitMQ and Redis, property tests of the allocator on
 random inputs, and scenario runs against the running system. The shared messaging
 skeleton was drafted about 00:30 IST on 5 December, before the 10:00 start.

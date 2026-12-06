@@ -1,5 +1,5 @@
-import { connectBus, decodeEvent, log, NormalisationRequested, queues, requireEnv, ScoreChunk, SheetReceived, startRelay, topology } from '@ph/shared';
-import { normalise, processImage, scoreChunk } from './pipeline';
+import { connectBus, decodeEvent, log, NormalisationRequested, queues, requireEnv, ResultPublishRequested, ScoreChunk, SheetReceived, startRelay, topology } from '@ph/shared';
+import { normalise, processImage, scoreChunk, sendRevision } from './pipeline';
 import { CRASH_COUNT_KEY, CRASH_KEY, setup } from './setup';
 
 const deps = await setup();
@@ -27,6 +27,10 @@ await bus.consume(queues.scoreChunks, 2, async (event) => {
 await bus.consume(queues.normalisation, 1, async (event) => {
   const { examId, keyVersion } = decodeEvent(NormalisationRequested, event);
   await normalise(deps, examId, keyVersion);
+});
+await bus.consume(queues.resultPublish, 1, async (event) => {
+  const { examId, revision } = decodeEvent(ResultPublishRequested, event);
+  await sendRevision(deps, examId, revision);
 });
 log.info('evaluation worker started');
 

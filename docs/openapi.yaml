@@ -1,0 +1,226 @@
+openapi: 3.0.3
+info:
+  title: ParikshaHub API
+  version: "1.0"
+  description: |
+    Public (applicant) and staff/department endpoints of every service. Each service is
+    a separate server; in the web setup nginx maps `/api/<service>/` to it.
+    Authentication: `Authorization: Bearer <token>`. Applicant tokens come from
+    `POST /sessions`; staff tokens from `POST /admin/sessions`. Staff routes also need a
+    permission (named in each description). Errors are `{ "error": "message" }`.
+servers:
+  - url: http://localhost:8080
+    description: application (web path /api/application)
+  - url: http://localhost:8082
+    description: examops (web path /api/examops)
+  - url: http://localhost:8083
+    description: evaluation (web path /api/evaluation)
+  - url: http://localhost:8084
+    description: results (web path /api/results)
+  - url: http://localhost:8085
+    description: notification
+  - url: http://localhost:4003
+    description: vendors simulator (SMS, WhatsApp, departments)
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer }
+  schemas:
+    Error:
+      type: object
+      properties: { error: { type: string } }
+    ResultRow:
+      type: object
+      properties:
+        revision: { type: integer }
+        rank: { type: integer }
+        normalised: { type: number }
+        correct: { type: integer }
+        wrong: { type: integer }
+        shift: { type: integer }
+        keyVersion: { type: integer }
+        normalisationVersion: { type: integer }
+        reason: { type: string }
+        publishedAt: { type: string, format: date-time }
+  responses:
+    Ok: { description: Done }
+    Unauthorized:
+      description: Missing or invalid token, or missing permission
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+paths:
+  # ---------- application service (8080) ----------
+  /health: { get: { summary: Health of any service, responses: { '200': { description: '{ok:true}' } } } }
+  /settings:
+    get: { summary: Public application window (closesAt, open), tags: [application], responses: { '200': { description: Window } } }
+  /registrations:
+    post:
+      summary: Register an account (name, aadhaarNumber, dateOfBirth, phone, password). Returns applicationNo and token. Must be 18+.
+      tags: [application]
+      responses: { '200': { description: Created }, '400': { description: Invalid }, '409': { description: Duplicate Aadhaar or window closed } }
+  /sessions:
+    post: { summary: Applicant sign-in (applicationNo, password), tags: [application], responses: { '200': { description: token }, '401': { $ref: '#/components/responses/Unauthorized' } } }
+  /applications/me:
+    get: { summary: My details, fee status, application, security: [{ bearer: [] }], tags: [application], responses: { '200': { description: Me } } }
+    post: { summary: Apply for the exam (category, three district preferences, needs), security: [{ bearer: [] }], tags: [application], responses: { '200': { description: Applied }, '409': { description: Window closed or already applied } } }
+  /applications/me/pay:
+    post: { summary: Pay the fee. One order per applicant; safe to repeat. outcome = paid, pending or failed, security: [{ bearer: [] }], tags: [application], responses: { '200': { description: outcome } } }
+  /applications/me/objections:
+    get: { summary: My answer-key objections and their refund state, security: [{ bearer: [] }], tags: [objections], responses: { '200': { description: List } } }
+    post: { summary: File an objection to a question (₹100 fee through the same payment orders), security: [{ bearer: [] }], tags: [objections], responses: { '200': { description: Filed } } }
+  /payments/callback:
+    post: { summary: Payment gateway callback (idempotent; a second capture is refunded), tags: [application], responses: { '200': { $ref: '#/components/responses/Ok' } } }
+  /admin/sessions:
+    post: { summary: Staff sign-in (username, password), tags: [staff], responses: { '200': { description: token } } }
+  /admin/staff:
+    get: { summary: List staff (staff.manage), security: [{ bearer: [] }], tags: [staff], responses: { '200': { description: List } } }
+    post: { summary: Create staff or department account (staff.manage), security: [{ bearer: [] }], tags: [staff], responses: { '200': { description: Created } } }
+  /admin/staff/{username}/active:
+    post: { summary: Enable or disable staff (staff.manage), security: [{ bearer: [] }], tags: [staff], parameters: [{ name: username, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Ok' } } }
+  /admin/settings/closing:
+    put: { summary: Set or clear the closing date (settings.manage), security: [{ bearer: [] }], tags: [staff], responses: { '200': { $ref: '#/components/responses/Ok' } } }
+  /admin/stats:
+    get: { summary: Counts by fee status and category (stats.view), security: [{ bearer: [] }], tags: [staff], responses: { '200': { description: Stats } } }
+  /admin/applications:
+    get: { summary: List applications, no identity number or hash (applications.view), security: [{ bearer: [] }], tags: [staff], responses: { '200': { description: List } } }
+  /admin/applications/{applicationNo}:
+    get: { summary: One application, security: [{ bearer: [] }], tags: [staff], parameters: [{ name: applicationNo, in: path, required: true, schema: { type: string } }], responses: { '200': { description: Application } } }
+  /admin/objections:
+    get: { summary: Objections grouped by question (evaluation), security: [{ bearer: [] }], tags: [objections], responses: { '200': { description: List } } }
+  /admin/objections/decide:
+    post: { summary: Uphold or reject a question's objections. Upheld = fee refunded once per payment, security: [{ bearer: [] }], tags: [objections], responses: { '200': { description: Decided } } }
+  /admin/clock/advance:
+    post: { summary: Move the shared test clock forward (system.test), security: [{ bearer: [] }], tags: [test], responses: { '200': { $ref: '#/components/responses/Ok' } } }
+  /admin/clock/reset:
+    post: { summary: Reset the test clock (system.test), security: [{ bearer: [] }], tags: [test], responses: { '200': { $ref: '#/components/responses/Ok' } } }
+
+  # ---------- examops service (8082) ----------
+  /me/admit-card:
+    get: { summary: My card state, centre, shift, seat, version; trial flag, security: [{ bearer: [] }], tags: [examops], responses: { '200': { description: Card } } }
+  /me/admit-card.pdf:
+    get: { summary: My admit card as PDF (TRIAL marked if not final), security: [{ bearer: [] }], tags: [examops], responses: { '200': { description: PDF, content: { application/pdf: {} } } } }
+  /me/photo:
+    get: { summary: My saved photo, security: [{ bearer: [] }], tags: [examops], responses: { '200': { description: Image }, '404': { description: None } } }
+    put: { summary: Upload or change photo (JPEG or PNG up to 1 MB); revokes old card, issues next version, security: [{ bearer: [] }], tags: [examops], responses: { '200': { $ref: '#/components/responses/Ok' } } }
+  /verify/{token}:
+    get: { summary: Public QR check of an admit card. Says valid or not (trial, revoked, unknown), tags: [examops], parameters: [{ name: token, in: path, required: true, schema: { type: string } }], responses: { '200': { description: Verdict } } }
+  /admin/cohorts/{cohort}/synthetic:
+    post: { summary: Make a synthetic cohort for testing (seats.manage), security: [{ bearer: [] }], tags: [examops], parameters: [{ name: cohort, in: path, required: true, schema: { type: string } }], responses: { '200': { description: Created } } }
+  /admin/allocation/runs:
+    get: { summary: List allocation runs (seats.manage), security: [{ bearer: [] }], tags: [examops], responses: { '200': { description: List } } }
+    post: { summary: Start a run; executed by the allocation worker (seats.manage), security: [{ bearer: [] }], tags: [examops], responses: { '200': { description: Queued } } }
+  /admin/allocation/runs/{id}:
+    get: { summary: Run status and counts, security: [{ bearer: [] }], tags: [examops], parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: Run } } }
+  /admin/allocation/runs/{id}/people:
+    get: { summary: Who was seated where, security: [{ bearer: [] }], tags: [examops], parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: People } } }
+  /admin/allocation/runs/{id}/districts:
+    get: { summary: Seats by district, security: [{ bearer: [] }], tags: [examops], parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: Districts } } }
+  /admin/allocation/runs/{id}/verify:
+    get: { summary: Check the run against all rules, security: [{ bearer: [] }], tags: [examops], parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: Checks } } }
+  /admin/allocation/runs/{id}/trial-cards:
+    post: { summary: Make TRIAL cards for the run, security: [{ bearer: [] }], tags: [examops], parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: Queued } } }
+  /admin/allocation/runs/{id}/commit:
+    post: { summary: Make the run official and queue final cards (window must be closed), security: [{ bearer: [] }], tags: [examops], parameters: [{ name: id, in: path, required: true, schema: { type: string } }], responses: { '200': { description: Committed }, '409': { description: Window open } } }
+  /admin/allocation/roster:
+    get: { summary: Roster by centre and shift (roster.view), security: [{ bearer: [] }], tags: [examops], responses: { '200': { description: Roster } } }
+  /admin/centres/{centreId}/cancel:
+    post: { summary: Cancel a centre. Moves only its candidates, reissues their cards, notifies once, security: [{ bearer: [] }], tags: [examops], parameters: [{ name: centreId, in: path, required: true, schema: { type: integer } }], responses: { '200': { description: Moved } } }
+  /admin/admit-cards/{cohort}/report:
+    get: { summary: Cards ready, pending, missing, security: [{ bearer: [] }], tags: [examops], parameters: [{ name: cohort, in: path, required: true, schema: { type: string } }], responses: { '200': { description: Report } } }
+  /admin/admit-cards/{cohort}/files:
+    get: { summary: Stored card files, security: [{ bearer: [] }], tags: [examops], parameters: [{ name: cohort, in: path, required: true, schema: { type: string } }], responses: { '200': { description: Files } } }
+  /admin/admit-cards/{cohort}/requeue:
+    post: { summary: Queue the cards still missing, security: [{ bearer: [] }], tags: [examops], parameters: [{ name: cohort, in: path, required: true, schema: { type: string } }], responses: { '200': { description: Queued } } }
+  /admin/admit-cards/preview/people:
+    get: { summary: Who holds a trial card, security: [{ bearer: [] }], tags: [examops], responses: { '200': { description: People } } }
+  /admin/admit-cards/preview/discard:
+    post: { summary: Withdraw all trial cards, security: [{ bearer: [] }], tags: [examops], responses: { '200': { $ref: '#/components/responses/Ok' } } }
+  /admin/test/photo/{cohort}:
+    post: { summary: Test only (system.test, load- cohorts) change a photo, security: [{ bearer: [] }], tags: [test], parameters: [{ name: cohort, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Ok' } } }
+  /admin/test/card/{cohort}/{applicationNo}:
+    get: { summary: Test only, read a card, security: [{ bearer: [] }], tags: [test], parameters: [{ name: cohort, in: path, required: true, schema: { type: string } }, { name: applicationNo, in: path, required: true, schema: { type: string } }], responses: { '200': { description: Card } } }
+  /admin/faults/admit-card-crash:
+    post: { summary: Test only, make a card worker crash (system.test), security: [{ bearer: [] }], tags: [test], responses: { '200': { $ref: '#/components/responses/Ok' } } }
+
+  # ---------- evaluation service (8083) ----------
+  /hub/exams/{examId}/batches/{batchId}:
+    put: { summary: Hub lists the files of a batch; reply says which are missing, tags: [evaluation], security: [{ bearer: [] }], parameters: [{ name: examId, in: path, required: true, schema: { type: string } }, { name: batchId, in: path, required: true, schema: { type: string } }], responses: { '200': { description: Missing files } } }
+  /hub/exams/{examId}/files/{sha256}:
+    put: { summary: Upload one sheet image by content hash; repeats add nothing, tags: [evaluation], security: [{ bearer: [] }], parameters: [{ name: examId, in: path, required: true, schema: { type: string } }, { name: sha256, in: path, required: true, schema: { type: string } }], responses: { '200': { description: Stored } } }
+  /hub/exams/{examId}/attendance:
+    post: { summary: Attendance records (late and out-of-order accepted), tags: [evaluation], security: [{ bearer: [] }], parameters: [{ name: examId, in: path, required: true, schema: { type: string } }], responses: { '200': { description: Recorded } } }
+  /me/marks/{examId}:
+    get: { summary: My marks per key version, and why they changed, security: [{ bearer: [] }], tags: [evaluation], parameters: [{ name: examId, in: path, required: true, schema: { type: string } }], responses: { '200': { description: Marks } } }
+  /admin/exams:
+    get: { summary: List exams (marks.view), security: [{ bearer: [] }], tags: [evaluation], responses: { '200': { description: List } } }
+  /admin/exams/{examId}/summary:
+    get: { summary: Sheets, scored, unreadable, publication state, open alerts, security: [{ bearer: [] }], tags: [evaluation], parameters: [{ name: examId, in: path, required: true, schema: { type: string } }], responses: { '200': { description: Summary } } }
+  /admin/exams/{examId}/keys:
+    post: { summary: Submit an answer key (provisional or final); starts scoring (sheets.manage), security: [{ bearer: [] }], tags: [evaluation], parameters: [{ name: examId, in: path, required: true, schema: { type: string } }], responses: { '200': { description: Version }, '409': { description: Published } } }
+  /admin/exams/{examId}/key:
+    get: { summary: Current key, security: [{ bearer: [] }], tags: [evaluation], parameters: [{ name: examId, in: path, required: true, schema: { type: string } }], responses: { '200': { description: Key } } }
+  /admin/exams/{examId}/marks:
+    get: { summary: Marks list (marks.view), security: [{ bearer: [] }], tags: [evaluation], parameters: [{ name: examId, in: path, required: true, schema: { type: string } }], responses: { '200': { description: Marks } } }
+  /admin/exams/{examId}/sheets/{applicationNo}/explain:
+    get: { summary: Question-by-question explanation of one sheet, security: [{ bearer: [] }], tags: [evaluation], parameters: [{ name: examId, in: path, required: true, schema: { type: string } }, { name: applicationNo, in: path, required: true, schema: { type: string } }], responses: { '200': { description: Explanation } } }
+  /admin/exams/{examId}/review:
+    get: { summary: Sheets that need a person, security: [{ bearer: [] }], tags: [evaluation], parameters: [{ name: examId, in: path, required: true, schema: { type: string } }], responses: { '200': { description: Queue } } }
+  /admin/exams/{examId}/review/{applicationNo}:
+    post: { summary: Resolve one review item, security: [{ bearer: [] }], tags: [evaluation], parameters: [{ name: examId, in: path, required: true, schema: { type: string } }, { name: applicationNo, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Ok' } } }
+  /admin/exams/{examId}/alerts:
+    get: { summary: Corrupt or conflicting images, security: [{ bearer: [] }], tags: [evaluation], parameters: [{ name: examId, in: path, required: true, schema: { type: string } }], responses: { '200': { description: Alerts } } }
+  /admin/exams/{examId}/images/{sha256}/dismiss:
+    post: { summary: Dismiss one of two conflicting images, security: [{ bearer: [] }], tags: [evaluation], parameters: [{ name: examId, in: path, required: true, schema: { type: string } }, { name: sha256, in: path, required: true, schema: { type: string } }], responses: { '200': { $ref: '#/components/responses/Ok' } } }
+  /admin/exams/{examId}/publication:
+    post: { summary: Schedule publication of revision 1 at a time (results.publish), security: [{ bearer: [] }], tags: [evaluation], parameters: [{ name: examId, in: path, required: true, schema: { type: string } }], responses: { '200': { description: Scheduled } } }
+  /admin/exams/{examId}/revisions:
+    get: { summary: "Served by the results service (port 8084): revisions held and whether each is complete (marks.view)", security: [{ bearer: [] }], tags: [results], parameters: [{ name: examId, in: path, required: true, schema: { type: string } }], responses: { '200': { description: Revisions } } }
+    post: { summary: Publish a corrected revision with a reason (results.publish). Earlier revisions are kept, security: [{ bearer: [] }], tags: [evaluation], parameters: [{ name: examId, in: path, required: true, schema: { type: string } }], responses: { '200': { description: Revision } } }
+  /admin/exams/{examId}/renormalise:
+    post: { summary: Normalise again and compare with the stored result (results.publish), security: [{ bearer: [] }], tags: [evaluation], parameters: [{ name: examId, in: path, required: true, schema: { type: string } }], responses: { '200': { description: Comparison } } }
+  /admin/faults/normalisation-bias:
+    post: { summary: Test only, add a bias to normalisation (system.test), security: [{ bearer: [] }], tags: [test], responses: { '200': { $ref: '#/components/responses/Ok' } } }
+    delete: { summary: Remove the bias, security: [{ bearer: [] }], tags: [test], responses: { '200': { $ref: '#/components/responses/Ok' } } }
+  /admin/faults/scoring-crash:
+    post: { summary: Test only, make the scorer crash (system.test), security: [{ bearer: [] }], tags: [test], responses: { '200': { $ref: '#/components/responses/Ok' } } }
+
+  # ---------- results service (8084) ----------
+  /me/results/{examId}:
+    get:
+      summary: My result. Not visible before the publication time. Works while evaluation is down.
+      description: Answers `{published, found, current, history[]}`. `?fresh=1` skips the cache (test servers only).
+      security: [{ bearer: [] }]
+      tags: [results]
+      parameters: [{ name: examId, in: path, required: true, schema: { type: string } }]
+      responses:
+        '200':
+          description: Result
+          content: { application/json: { schema: { type: object, properties: { published: { type: boolean }, found: { type: boolean }, applicationNo: { type: string }, current: { $ref: '#/components/schemas/ResultRow' }, history: { type: array, items: { $ref: '#/components/schemas/ResultRow' } } } } } }
+  /admin/exams/{examId}/merit:
+    get: { summary: Merit list page (marks.view), security: [{ bearer: [] }], tags: [results], parameters: [{ name: examId, in: path, required: true, schema: { type: string } }], responses: { '200': { description: Ranked rows } } }
+
+  # ---------- notification service (8085) ----------
+  /admin/exams/{examId}/revisions/{revision}/summary:
+    get: { summary: Notices by channel and state for a revision (stats.view), security: [{ bearer: [] }], tags: [notification], parameters: [{ name: examId, in: path, required: true, schema: { type: string } }, { name: revision, in: path, required: true, schema: { type: integer } }], responses: { '200': { description: Summary } } }
+  /admin/exams/{examId}/departments:
+    get: { summary: Department notices, delivery state and attempts (stats.view), security: [{ bearer: [] }], tags: [notification], parameters: [{ name: examId, in: path, required: true, schema: { type: string } }], responses: { '200': { description: Departments } } }
+
+  # ---------- department endpoint (a department hosts this; the simulator stands in) ----------
+  /department/{code}/notify:
+    post:
+      summary: Receive a signed notice (the board calls this on each department)
+      description: |
+        Headers: `x-notice-id` (same on every retry, ignore a copy) and `x-signature`
+        (hex HMAC-SHA256 of the exact body with the department's own key). Reply 2xx to
+        accept; anything else is retried with backoff (cap 15 min). See docs/events.md.
+      tags: [departments]
+      parameters:
+        - { name: code, in: path, required: true, schema: { type: integer } }
+        - { name: x-notice-id, in: header, required: true, schema: { type: string } }
+        - { name: x-signature, in: header, required: true, schema: { type: string } }
+      requestBody: { required: true, content: { application/json: { schema: { type: object } } } }
+      responses: { '200': { description: Accepted }, '401': { description: Bad signature } }
+
+  # ---------- vendors simulator (4003, test only; its GET /admin/stats is not listed because the path is shared with the application service; the SMS and WhatsApp endpoints are called by the notification worker only) ----------
+  /admin/switches: { post: { summary: Test only, set vendor fault switches, tags: [test], responses: { '200': { $ref: '#/components/responses/Ok' } } } }
+  /admin/reset: { post: { summary: Test only, reset vendor state, tags: [test], responses: { '200': { $ref: '#/components/responses/Ok' } } } }
+  /admin/departments/down: { post: { summary: Test only, make a department refuse notices, tags: [test], responses: { '200': { $ref: '#/components/responses/Ok' } } } }
+  /admin/departments: { get: { summary: Test only, notices each department accepted, tags: [test], responses: { '200': { description: Departments } } } }

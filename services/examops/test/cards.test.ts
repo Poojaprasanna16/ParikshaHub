@@ -221,7 +221,16 @@ describe('trial admit cards', () => {
     try {
       const verified = await (await fetch(`${base}/verify/${qrToken('test-qr', made[0]!.id)}`)).json();
       expect(verified).toMatchObject({ valid: false, reason: expect.stringContaining('trial') });
-      expect((await fetch(`${base}/admin/admit-cards/preview/sample.pdf`, { headers: staff })).status).toBe(200);
+      const trialPeople = (await (await fetch(`${base}/admin/admit-cards/preview/people?size=5`, { headers: staff })).json()) as any;
+      expect(trialPeople.total).toBe(30);
+      expect(trialPeople.items).toHaveLength(5);
+      expect(trialPeople.items[0]).toMatchObject({ status: 'ready', applicationNo: expect.any(String) });
+
+      // A candidate with no real card sees the trial one, marked as trial, and can download it.
+      const mine = { authorization: `Bearer ${issueToken('test-token', { role: 'applicant', subject: made[0]!.applicantId })}` };
+      const seen = (await (await fetch(`${base}/me/admit-card`, { headers: mine })).json()) as any;
+      expect(seen).toMatchObject({ state: 'ready', trial: true });
+      expect((await fetch(`${base}/me/admit-card.pdf`, { headers: mine })).status).toBe(200);
 
       // Real applicants' cards wait for the window; made-up groups do not.
       const live = await requestRun(db, clock, 'live');

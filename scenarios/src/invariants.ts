@@ -44,5 +44,5 @@ export async function checkInvariants(ctx: Context) {
   const anonymous = await ctx.send('GET', `${ctx.api}/applications/me`);
   check(peek.status === 403 && anonymous.status === 401, "10: no access to another applicant's record");
 
-  console.log('  --  6, 7 and 9: not checked end to end, results publication and notifications are not built yet');
+  console.log('  --  6, 7 and 9 are checked inside scenarios 12, 14, 13 and 3 (they need a published result)');
 }

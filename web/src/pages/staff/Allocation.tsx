@@ -1,8 +1,7 @@
-import { CheckCircleOutlined, DeleteOutlined, DownloadOutlined, ExperimentOutlined, PlayCircleOutlined, TeamOutlined, UserDeleteOutlined } from '@ant-design/icons';
+import { CheckCircleOutlined, DeleteOutlined, ExperimentOutlined, PlayCircleOutlined, TeamOutlined, UserDeleteOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { DonutChart } from '../../components/charts';
 import { Alert, Button, Col, Flex, PageHeader, Popconfirm, Progress, Row, SectionCard, Spin, StatCards, Steps } from '../../components/ui';
-import { download } from '../../lib/api';
 import { useAction, useLoad } from '../../lib/hooks';
 import { getWindow, when } from '../../lib/settings';
 import { staff } from './data';
@@ -139,8 +138,8 @@ export function Allocation() {
               <SectionCard title="3. Try the admit cards (optional)">
                 <Flex vertical gap={12}>
                   <span>
-                    Makes a card for everyone, so you can see how they look. Candidates cannot see these, and their QR code says
-                    "not valid". You can throw them all away afterwards.
+                    Makes a trial card for everyone. Candidates will see it on their own page, marked TRIAL, with a QR code that says
+                    "not valid". Discard the trial cards to take them back; real admit cards are not touched.
                   </span>
                   <Flex gap={8} wrap align="center">
                     <Button
@@ -158,8 +157,8 @@ export function Allocation() {
                     </Button>
                     {trialTotal > 0 && (
                       <>
-                        <Button icon={<DownloadOutlined />} disabled={!trial.data.ready} onClick={() => act(() => download('/examops/admin/admit-cards/preview/sample.pdf', 'staff', 'trial-admit-card.pdf'))}>
-                          Download one sample
+                        <Button icon={<TeamOutlined />} onClick={() => navigate('/staff/trial-cards')}>
+                          See candidates with trial cards
                         </Button>
                         <Popconfirm
                           title="Throw away all trial cards?"

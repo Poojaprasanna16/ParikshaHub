@@ -21,6 +21,8 @@ export const centres = pgTable(
     /** Seats in each shift. Seat numbers 1..groundSeats are on the ground floor. */
     seats: integer('seats').notNull(),
     groundSeats: integer('ground_seats').notNull(),
+    /** A cancelled centre receives nobody, in this run or any later one. */
+    cancelled: boolean('cancelled').notNull().default(false),
   },
   (t) => [check('ground_within_seats', sql`${t.groundSeats} between 0 and ${t.seats}`)],
 );
@@ -107,4 +109,23 @@ export const admitCards = pgTable(
     uniqueIndex('one_live_card_per_candidate').on(t.cohort, t.applicantId).where(sql`${t.status} <> 'revoked'`),
     index('cards_pending').on(t.cohort, t.seq).where(sql`${t.status} = 'pending'`),
   ],
+);
+
+/** Every move of a candidate after the seating was official: where from, where to, and why. */
+export const assignmentChanges = pgTable(
+  'assignment_changes',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    runId: uuid('run_id').notNull(),
+    applicantId: uuid('applicant_id').notNull(),
+    fromCentre: integer('from_centre').notNull(),
+    fromShift: integer('from_shift').notNull(),
+    fromSeat: integer('from_seat').notNull(),
+    toCentre: integer('to_centre').notNull(),
+    toShift: integer('to_shift').notNull(),
+    toSeat: integer('to_seat').notNull(),
+    reason: text('reason').notNull(),
+    changedAt: timestamp('changed_at', { withTimezone: true }).notNull(),
+  },
+  (t) => [index('changes_by_applicant').on(t.applicantId)],
 );

@@ -35,3 +35,13 @@ REVOKE CONNECT ON DATABASE examops_test FROM PUBLIC;
 CREATE ROLE evaluation_test LOGIN PASSWORD 'evaluation_test';
 CREATE DATABASE evaluation_test OWNER evaluation_test;
 REVOKE CONNECT ON DATABASE evaluation_test FROM PUBLIC;
+
+-- Used only by the results service's tests.
+CREATE ROLE results_test LOGIN PASSWORD 'results_test';
+CREATE DATABASE results_test OWNER results_test;
+REVOKE CONNECT ON DATABASE results_test FROM PUBLIC;
+
+-- Used only by the notification service's tests.
+CREATE ROLE notification_test LOGIN PASSWORD 'notification_test';
+CREATE DATABASE notification_test OWNER notification_test;
+REVOKE CONNECT ON DATABASE notification_test FROM PUBLIC;

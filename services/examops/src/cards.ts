@@ -18,6 +18,7 @@ import {
   type Tx,
 } from '@ph/shared';
 import { renderCard } from './card-pdf';
+import { centreName, districtName } from './places';
 import { admitCards, allocationRuns, assignments, candidatePhotos, candidates, centres } from './schema';
 
 export const CHUNK_SIZE = 200;
@@ -86,7 +87,9 @@ export async function renderPending(cards: Cards, cardId: string): Promise<boole
     name: person.name,
     dateOfBirth: person.dateOfBirth,
     centreId: centre.id,
+    centreName: centreName(centre.id, centre.district),
     district: centre.district,
+    districtName: districtName(centre.district),
     shift: seat.shift,
     seatNo: seat.seatNo,
     groundFloor: seat.seatNo <= centre.groundSeats,
@@ -94,6 +97,7 @@ export async function renderPending(cards: Cards, cardId: string): Promise<boole
     version: card.version,
     photo: photo ? await storage.get(photo.objectKey) : undefined,
     verifyUrl: `${cards.publicUrl}/?verify=${qrToken(cards.qrSecret, card.id)}`,
+    trial: card.cohort === TRIAL,
   });
   const objectKey = `cards/${card.cohort}/${card.id}.pdf`;
   await storage.put(objectKey, pdf, 'application/pdf');
@@ -149,7 +153,7 @@ export async function renderChunk(
  * Stores a new photo. If the candidate already has a card, it is revoked and the
  * next version is queued as urgent, all in one transaction.
  */
-export async function replacePhoto(cards: Cards, applicantId: string, photo: Buffer, contentType: string) {
+export async function replacePhoto(cards: Cards, applicantId: string, photo: Buffer, contentType: string, cohort = 'live') {
   const objectKey = `photos/${applicantId}/${Date.now()}`;
   await cards.storage.put(objectKey, photo, contentType);
   const now = await cards.clock.now();
@@ -163,7 +167,7 @@ export async function replacePhoto(cards: Cards, applicantId: string, photo: Buf
     const [old] = await tx
       .select()
       .from(admitCards)
-      .where(and(eq(admitCards.cohort, 'live'), eq(admitCards.applicantId, applicantId), ne(admitCards.status, 'revoked')))
+      .where(and(eq(admitCards.cohort, cohort), eq(admitCards.applicantId, applicantId), ne(admitCards.status, 'revoked')))
       .for('update');
     if (!old) return undefined;
 

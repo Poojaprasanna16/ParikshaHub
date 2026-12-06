@@ -2,18 +2,12 @@
 
 Exam platform for the (fictional) Saptagiri State Recruitment Board.
 
-**Status:** work in progress.
+**Status:** built to run locally. There is no live deployment; the organisers said none is needed.
+Walkthrough video: _link added at submission_ (script in [docs/video-script.md](docs/video-script.md)).
 
-| Area | State |
-|---|---|
-| Messaging foundation (outbox, inbox, retries, dead-letter, event versions) | built |
-| Applications and exam fee, gateway simulator | built (scenario 1) |
-| Seat allocation for 9 lakh applicants | built (scenario 2) |
-| Admit cards with photo and QR check | built (scenario 4; scenario 5 has a test only) |
-| Sheet upload and reading, answer keys, scoring, normalisation | built (scenarios 7, 10, 11) |
-| Result publication with ranks, notifications, departments, objections | not built yet |
-| Web pages for applicants and exam staff | built for everything above |
-| Public deployment | not built yet |
+Services: application, examops, evaluation, results, notification (each with its own database and workers),
+plus simulators for the payment gateway, scanning hub, and SMS, WhatsApp and department endpoints.
+What is built and what is not, scenario by scenario: [docs/solution.md](docs/solution.md).
 
 ## Run
 
@@ -28,9 +22,17 @@ docker compose run --rm --no-deps scenario 7 --seed 42  # broken and repeated up
 docker compose run --rm --no-deps scenario 10 --seed 42 # revised answer key
 docker compose run --rm --no-deps scenario 11 --seed 42 # scoring worker killed while re-scoring
 docker compose run --rm --no-deps scenario 4 --seed 7   # 5,000 cards, kills a worker halfway
+docker compose run --rm --no-deps scenario 3 --seed 42  # centre cancelled, only its candidates move
+docker compose run --rm --no-deps scenario 5 --seed 42  # photo change
+docker compose run --rm --no-deps scenario 9 --seed 42  # answer key objections, fee and refund
+docker compose run --rm --no-deps scenario 12 --seed 42 # result day with scoring service stopped
+docker compose run --rm --no-deps scenario 13 --seed 42 # notifications: SMS limit, drops, departments
+docker compose run --rm --no-deps scenario 14 --seed 42 # corrected result revision
+docker compose run --rm --no-deps scenario 16 --seed 42 # corrupt and conflicting images
+docker compose run --rm --no-deps scenario load-results # load test of result lookups (numbers in docs/operations.md)
 docker compose run --rm --no-deps scenario 2 --seed 42  # scenario 2 (9 lakh; takes about 5 minutes)
 docker compose run --rm --no-deps -e SCENARIO_APPLICANTS=50000 scenario 2   # quicker look
-docker compose up -d --scale payment-reconciler=3   # more copies of a worker
+docker compose up -d --scale notification-worker=3  # more copies of a worker (also admit-card-worker, evaluation-worker)
 docker compose kill payment-reconciler      # stop one component on its own
 docker compose --profile tools down -v      # stop and delete data
 ```
@@ -41,12 +43,16 @@ Open **http://localhost:8000** for the web pages.
 |---|---|
 | Applicant | register on the page (made-up Aadhaar number), then use the application number and your password |
 | Administrator (all staff pages) | `admin` / `admin-demo-password` |
+| Demo applicants | after `scenario demo-data`: ten Indian-name accounts, password `demo-password`; the application numbers are printed |
 
 | Service | URL |
 |---|---|
 | Application API | http://localhost:8080 |
 | Exam operations API | http://localhost:8082 |
 | Evaluation API | http://localhost:8083 |
+| Results API | http://localhost:8084 |
+| Notification API | http://localhost:8085 |
+| Vendors simulator (SMS, WhatsApp, departments) | http://localhost:4003 |
 | Gateway simulator | http://localhost:4001 |
 | Scanning hub simulator | http://localhost:4002 |
 | RabbitMQ console (`pariksha` / `pariksha`) | http://localhost:15672 |
@@ -56,12 +62,12 @@ Open **http://localhost:8000** for the web pages.
 1. **New user? Register**, then **Apply now**, then **Pay ₹500**.
 2. Administrator, **Application window**: set the closing date. Then staff, **Seats and admit cards**: choose real applications, **Run allocation**,
    **Make official**. People who apply after this get no seat yet.
-3. Optional: **Generate trial admit cards**, look at a sample, **Discard** them.
+3. Optional: **Generate trial admit cards**, see who got one, **Discard** them.
    Then **Make final**. Both need the last date to have passed.
    Applicant, **Admit card**: upload a photo, download the PDF.
 4. Staff, **Scanning and marks**, exam `live`: **Scan sheets**, **Provisional key**,
    resolve what needs a person, **Revised final key**, **Publish marks**.
-5. Applicant, **My marks**.
+5. Applicant, **My result**: rank, normalised marks and every revision.
 
 For practice without touching real applications use **New demo exam**.
 
@@ -88,15 +94,23 @@ not say who is eligible.
 | `packages/shared` | outbox, inbox, broker topology, retries, event versions, trace ID, clock, auth |
 | `services/application` | applications, fees, reconciler worker |
 | `services/examops` | centres, candidates, allocation and its worker |
-| `services/evaluation` | uploads, sheet reading, keys, scoring, normalisation |
+| `services/evaluation` | uploads, sheet reading, keys, scoring, normalisation, result revisions |
+| `services/results` | read model of published results; keeps answering with scoring down |
+| `services/notification` | SMS, WhatsApp and in-app notices, department notices, seat-change notices |
 | `simulators/hub` | scanning hub that generates and uploads sheets |
 | `simulators/gateway` | payment gateway with failure switches |
+| `simulators/vendors` | SMS (100/s limit, silent drops), WhatsApp and 40 department endpoints |
 | `web` | React pages: `theme/theme.css`, `components/ui` (Ant Design), `components/charts` (Recharts), `pages` |
 
-`--no-deps` stops `compose run` from resetting scaled workers back to one copy.
 | `scenarios` | scenario runner and invariant checks |
 | `infra/` | database initialisation |
 
+`--no-deps` stops `compose run` from resetting scaled workers back to one copy.
+
 ## Documents
 
-- [Solution document](docs/solution.md)
+- [Solution document](docs/solution.md): requirements, decisions, architecture, scenario results, known bugs, use of AI
+- [Events and queues](docs/events.md): every event and queue, retries, how a department verifies a notice
+- [Operations](docs/operations.md): admit-card release and result day, real numbers, monitoring, cost
+- [API](docs/openapi.yaml): OpenAPI for every public and department endpoint
+- [Video script](docs/video-script.md)

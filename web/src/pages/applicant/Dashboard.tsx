@@ -4,12 +4,12 @@ import { Alert, Button, Col, Descriptions, PageHeader, Row, SectionCard, Spin, S
 import { request } from '../../lib/api';
 import { useAction, useLoad } from '../../lib/hooks';
 import { getWindow, when } from '../../lib/settings';
-import { getCard, getMarks, getMe } from './data';
+import { getCard, getMe, getResult } from './data';
 
 export function Dashboard() {
   const { data, error, reload } = useLoad(
     async () => {
-      const [me, card, marks, window] = await Promise.all([getMe(), getCard(), getMarks().catch(() => ({ published: false })), getWindow()]);
+      const [me, card, marks, window] = await Promise.all([getMe(), getCard(), getResult().catch(() => ({ published: false })), getWindow()]);
       return { me, card, marks, window };
     },
     [],
@@ -23,7 +23,7 @@ export function Dashboard() {
   const applied = me.feeStatus !== 'not_applied';
   const confirmed = me.feeStatus === 'paid' || me.feeStatus === 'waived';
   const seated = Boolean(card.centre);
-  const done = [true, applied, confirmed, seated, card.state === 'ready', marks.published];
+  const done = [true, applied, confirmed, seated, card.state === 'ready' && !card.trial, marks.published];
   const current = done.indexOf(false) === -1 ? done.length : done.indexOf(false);
 
   const pay = () =>
@@ -42,7 +42,7 @@ export function Dashboard() {
           { label: 'Application number', value: me.applicationNo, icon: <NumberOutlined />, tone: 'navy' },
           { label: 'Fee', value: <StatusTag value={me.feeStatus} />, icon: <CreditCardOutlined />, tone: confirmed ? 'success' : 'warning' },
           { label: 'Centre', value: card.centre ?? 'Not yet', icon: <EnvironmentOutlined /> },
-          { label: 'Admit card', value: card.state === 'ready' ? `Version ${card.version}` : 'Not ready', icon: <IdcardOutlined /> },
+          { label: 'Admit card', value: card.state === 'ready' ? (card.trial ? 'Trial only' : `Version ${card.version}`) : 'Not ready', icon: <IdcardOutlined /> },
         ]}
       />
       <SectionCard title="Your progress">
@@ -82,7 +82,12 @@ export function Dashboard() {
         />
       )}
       {card.state === 'ready' && (
-        <Alert type="success" showIcon title="Your admit card is ready" action={<Link to="/me/admit-card">Open admit card</Link>} />
+        <Alert
+          type={card.trial ? 'warning' : 'success'}
+          showIcon
+          title={card.trial ? 'A trial admit card is available. It is not valid for the exam.' : 'Your admit card is ready'}
+          action={<Link to="/me/admit-card">Open admit card</Link>}
+        />
       )}
 
       <Row gutter={[16, 16]}>

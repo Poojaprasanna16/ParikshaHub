@@ -47,12 +47,20 @@ export function AdmitCard() {
 
   return (
     <div className="stack">
-      <PageHeader title="Admit card" subtitle="Bring a printed copy to the centre." />
-      <Alert type={type} showIcon title={text} />
+      <PageHeader title={card.trial ? 'Trial admit card' : 'Admit card'} subtitle={card.trial ? 'For checking only.' : 'Bring a printed copy to the centre.'} />
+      {card.trial && (
+        <Alert
+          type="warning"
+          showIcon
+          title="This is a trial admit card"
+          description="Staff are testing admit cards. This card is not valid for the exam and will be withdrawn. Your real admit card will appear here later."
+        />
+      )}
+      <Alert type={type} showIcon title={card.trial ? 'Your seat is shown below for checking only.' : text} />
       <Row gutter={[16, 16]}>
         <Col xs={24} lg={14}>
           <SectionCard
-            title="Your seat"
+            title={card.trial ? 'Your seat (trial)' : 'Your seat'}
             extra={
               <Button
                 type="primary"
@@ -69,10 +77,11 @@ export function AdmitCard() {
               column={1}
               bordered
               items={[
-                { label: 'Centre', children: card.centre ? `${card.centre} (district ${card.district})` : '—' },
+                { label: 'Centre', children: card.centre ? `${card.centreName} (centre ${card.centre})` : '—' },
+                { label: 'District', children: card.districtName ?? '—' },
                 { label: 'Shift', children: card.shift ?? '—' },
                 { label: 'Seat', children: card.seat ?? '—' },
-                { label: 'Card version', children: card.version ?? '—' },
+                { label: 'Card version', children: card.trial ? 'Trial' : (card.version ?? '—') },
               ].map((item, key) => ({ key, ...item }))}
             />
           </SectionCard>

@@ -3,6 +3,7 @@ import { eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { handleErrors, HttpError, permit, traceRequests } from '@ph/shared';
 import { SHIFT_TIMES } from './card-pdf';
+import { cancelCentre } from './cancel';
 import { cardRoutes, type CardDeps } from './card-routes';
 import { startTrialCards } from './cards';
 import { commitRun, requestRun, seedSynthetic, verifyRun } from './runs';
@@ -95,6 +96,12 @@ export function createApi(deps: CardDeps) {
       total,
       items: rows.rows.map((r: any) => ({ ...r, shiftTime: r.shift ? SHIFT_TIMES[r.shift as number] : null })),
     });
+  });
+
+  /** A centre cancels after the seating is official: only its candidates move. */
+  app.post('/admin/centres/:centreId/cancel', seats, async (req, res) => {
+    const { runId: run, reason } = z.object({ runId: z.uuid(), reason: z.string().min(5).max(300) }).parse(req.body);
+    res.json(await cancelCentre(db, deps.clock, run, z.coerce.number().int().parse(req.params.centreId), reason));
   });
 
   app.get('/admin/allocation/runs/:id/districts', seats, async (req, res) => {

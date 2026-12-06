@@ -21,7 +21,11 @@ export interface Card {
   district?: number;
   shift?: string;
   seat?: number;
+  centreName?: string;
+  districtName?: string;
   hasPhoto?: boolean;
+  /** A test card made by staff. Not valid for the exam. */
+  trial?: boolean;
 }
 
 export interface Marks {
@@ -35,6 +39,31 @@ export interface Marks {
     questions: { question: number; yourAnswer: string; reason: string; marksBefore: number; marksAfter: number }[];
   }[];
 }
+
+export interface ResultEntry {
+  revision: number;
+  publishedAt: string;
+  reason: string;
+  rank: number;
+  normalised: number;
+  raw: number;
+  correct: number;
+  wrong: number;
+  shift: number;
+  keyVersion: number;
+  normalisationVersion: number;
+}
+
+/** From the results service: still answers when scoring is stopped. */
+export interface ResultLookup {
+  published: boolean;
+  found?: boolean;
+  applicationNo?: string;
+  current?: ResultEntry;
+  history?: ResultEntry[];
+}
+
+export const getResult = () => request<ResultLookup>('/results/me/results/live', { as: 'applicant' });
 
 export const getMe = () => request<Me>('/application/applications/me', { as: 'applicant' });
 export const getCard = () => request<Card>('/examops/me/admit-card', { as: 'applicant' });

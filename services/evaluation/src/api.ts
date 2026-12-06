@@ -2,7 +2,7 @@ import express from 'express';
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { handleErrors, HttpError, OPTIONS, permit, QUESTIONS, requireRole, traceRequests } from '@ph/shared';
-import { blockers, dismissImage, publishKey, receiveImage, recordAttendance, registerBatch, reviewSheet, schedulePublication, type Deps } from './pipeline';
+import { advance, BIAS_KEY, blockers, dismissImage, publishKey, publishRevision, receiveImage, recordAttendance, registerBatch, reviewSheet, schedulePublication, type Deps } from './pipeline';
 import { explainChange, type ShiftKeys } from './scoring';
 import { answerKeys, applicantNumbers, exams, images, sheets } from './schema';
 
@@ -127,6 +127,7 @@ export function createApi(options: ApiOptions) {
       keyKind: key?.kind ?? null,
       publishAt: exam?.publishAt ?? null,
       blockers: await blockers(db, examId),
+      openAlerts: (await db.execute(sql`select count(*)::int as n from alerts where exam_id = ${examId} and handled_at is null`)).rows[0]!.n,
       crashes: await options.faultCount(),
     });
   });
@@ -183,6 +184,12 @@ export function createApi(options: ApiOptions) {
     await reviewSheet(options, id.parse(req.params.examId), id.parse(req.params.applicationNo), answers);
     res.json({ saved: true });
   });
+  /** What needs a person. Open ones first. */
+  app.get('/admin/exams/:examId/alerts', sheetWork, async (req, res) => {
+    res.json((await db.execute(sql`
+      select id, kind, subject, message, raised_at as "raisedAt", handled_at as "handledAt"
+        from alerts where exam_id = ${id.parse(req.params.examId)} order by (handled_at is null) desc, id desc limit 100`)).rows);
+  });
   app.post('/admin/exams/:examId/images/:sha256/dismiss', sheetWork, async (req, res) => {
     const { note } = z.object({ note: z.string().min(3) }).parse(req.body);
     await dismissImage(options, id.parse(req.params.examId), hex.parse(req.params.sha256), note);
@@ -192,6 +199,31 @@ export function createApi(options: ApiOptions) {
     const { at } = z.object({ at: z.iso.datetime() }).parse(req.body);
     await schedulePublication(options, id.parse(req.params.examId), new Date(at));
     res.json({ publishAt: at });
+  });
+
+  /** A corrected publication: new marks, a numbered revision and a reason everyone can see. */
+  app.post('/admin/exams/:examId/revisions', permit(tokenSecret, 'results.publish'), async (req, res) => {
+    const { reason } = z.object({ reason: z.string().min(10).max(500) }).parse(req.body);
+    await publishRevision(options, id.parse(req.params.examId), reason);
+    res.status(201).json({ published: true });
+  });
+
+  /** Ask for the marks to be normalised again, for example after a fault has been fixed. */
+  app.post('/admin/exams/:examId/renormalise', permit(tokenSecret, 'results.publish'), async (req, res) => {
+    await advance(options, id.parse(req.params.examId));
+    res.status(202).json({ asked: true });
+  });
+
+  // Test fault: normalisation is wrong for one shift. Stays until cleared.
+  app.post('/admin/faults/normalisation-bias', permit(tokenSecret, 'system.test'), async (req, res) => {
+    if (!options.allowFaults) throw new HttpError(403, 'fault injection is disabled');
+    const { shift, amount } = z.object({ shift: z.number().int().min(1).max(3), amount: z.number() }).parse(req.body);
+    await options.redis!.set(BIAS_KEY, `${shift}:${amount}`, 'EX', 3600);
+    res.json({ shift, amount });
+  });
+  app.delete('/admin/faults/normalisation-bias', permit(tokenSecret, 'system.test'), async (_req, res) => {
+    await options.redis!.del(BIAS_KEY);
+    res.json({ cleared: true });
   });
 
   app.post('/admin/faults/scoring-crash', permit(tokenSecret, 'system.test'), async (req, res) => {

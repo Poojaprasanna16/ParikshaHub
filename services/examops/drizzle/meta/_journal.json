@@ -15,6 +15,13 @@
       "when": 1796451383332,
       "tag": "0001_admit_cards",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796537110381,
+      "tag": "0002_centre_cancel",
+      "breakpoints": true
     }
   ]
 }
